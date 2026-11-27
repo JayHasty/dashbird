@@ -32,6 +32,8 @@ services:
     depends_on:
       dashboard:
         condition: service_started
+      minipilot:
+        condition: service_started
 
   dashboard:
     build:
@@ -69,6 +71,21 @@ services:
       vikunja:
         condition: service_started
 
+  minipilot:
+    image: node:22-alpine
+    restart: unless-stopped
+    command: ["node", "/opt/minipilot/public-server.js"]
+    environment:
+      PORT: "8787"
+      LIVE_DIR: /opt/minipilot
+      SNAPSHOT_PATH: /data/snapshot.json
+      MINIPILOT_INGEST_TOKEN: ${MINIPILOT_INGEST_TOKEN:-}
+    volumes:
+      - /opt/minipilot-live:/opt/minipilot:ro
+      - minipilot_data:/data
+    expose:
+      - "8787"
+
   vikunja:
     image: vikunja/vikunja:latest
     restart: unless-stopped
@@ -86,3 +103,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  minipilot_data:

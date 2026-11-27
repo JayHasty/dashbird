@@ -12,6 +12,7 @@
 #   portfolio.jayhasty.com    → same portfolio (alias)
 #   dashbird.jayhasty.com     → private Dashbird
 #   calclaim.jayhasty.com     → CalClaim Node app (container calclaim:3000)
+#   jayhasty.com/SBU-IGIT-minipilot → live minipilot snapshot (container minipilot:8787)
 #
 # DNS must be grey-cloud (DNS only) to Vultr before ACME. Orange proxy causes 525
 # until origin has certs. Do NOT enable while DNS still points at Squarespace.
@@ -34,9 +35,15 @@
 	@www host www.{$JAYHASTY_ROOT_DOMAIN}
 	redir @www https://{$JAYHASTY_ROOT_DOMAIN}{uri} permanent
 
-	root * /srv/jayhasty
-	try_files {path} {path}/ /index.html
-	file_server
+	handle /SBU-IGIT-minipilot* {
+		reverse_proxy minipilot:8787
+	}
+
+	handle {
+		root * /srv/jayhasty
+		try_files {path} {path}/ /index.html
+		file_server
+	}
 }
 
 # Alias — same static portfolio
