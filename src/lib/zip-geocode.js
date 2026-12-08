@@ -53,6 +53,10 @@ export async function geocodeUsZip5(zip5) {
       if (value) cache.set(z, { at: Date.now(), value });
       return value;
     })
+    .catch((err) => {
+      console.warn(`[zip-geocode] ${z}:`, err?.message || err);
+      return null;
+    })
     .finally(() => {
       inFlight.delete(z);
     });

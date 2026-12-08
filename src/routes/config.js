@@ -49,6 +49,7 @@ async function readLastBackupFromFile() {
 }
 
 router.get('/', async (req, res) => {
+  try {
   const homeLoc = await resolveDashboardWeatherLatLon();
   const awayState = await loadAwayBase();
   const active = await resolveActiveLocation({
@@ -228,6 +229,11 @@ router.get('/', async (req, res) => {
     vikunjaProjectConfigured: vikunjaConfigured && vikunjaProjectId != null,
     vikunjaPublicUrl,
   });
+  } catch (e) {
+    if (!res.headersSent) {
+      res.status(500).json({ ok: false, error: String(e?.message || e) });
+    }
+  }
 });
 
 export default router;
