@@ -717,9 +717,10 @@ export async function countOpenTopLevelTasksByProject(env = process.env) {
   return counts;
 }
 
-/** Vikunja page size for open-task listing. */
-const PANEL_TODOS_PER_PAGE = 100;
-/** Safety stop so a runaway project cannot loop forever (100 × 100 = 10k tasks). */
+/** Vikunja returns at most 50 tasks per page. Asking for more still yields 50,
+ * and stopping when `rows.length < 100` would drop every task after the first page. */
+const PANEL_TODOS_PER_PAGE = 50;
+/** Safety stop so a runaway project cannot loop forever (50 × 100 = 5k tasks). */
 const PANEL_TODOS_MAX_PAGES = 100;
 /** Default ceiling for cross-project random-picker pool (was 500 and hid later projects). */
 const ALL_PANEL_TODOS_DEFAULT_CAP = 10_000;

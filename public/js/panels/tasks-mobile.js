@@ -426,6 +426,8 @@ export function mountTasksMobile(root, config = {}) {
 
   let listRefreshing = false;
   let detailRefreshing = false;
+  /** Local open-task counts that must beat one in-flight project reload. */
+  const openCountOverride = new Map();
   /** @type {number | null} */
   let draggingProjectId = null;
   let projectDragMoved = false;
@@ -525,6 +527,7 @@ export function mountTasksMobile(root, config = {}) {
     if (i < 0) return;
     const next = Math.max(0, Number(count) || 0);
     const wasEmpty = projectIsEmpty(projects[i]);
+    openCountOverride.set(id, next);
     if (projects[i].openCount === next) return;
     projects[i] = { ...projects[i], openCount: next };
     if (wasEmpty !== projectIsEmpty(projects[i])) sortProjectsInPlace();
@@ -1806,24 +1809,29 @@ export function mountTasksMobile(root, config = {}) {
    */
   async function addItem(text) {
     const t = text.trim();
-    if (!t || !canWrite || projectId == null) return;
+    const pid = projectId;
+    if (!t || !canWrite || pid == null) return;
     try {
       const r = await fetch('/api/vikunja/todos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: t, projectId }),
+        body: JSON.stringify({ text: t, projectId: pid }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.ok === false || !j.item) throw new Error(j.error || `HTTP ${r.status}`);
-      items.unshift({
-        id: String(j.item.id),
-        text: String(j.item.text).trim(),
-        done: false,
-        position: Number.isFinite(Number(j.item.position)) ? Number(j.item.position) : 0,
-        subtasks: [],
-      });
-      renderDetailShell();
-      syncOpenCountFromItems();
+      if (view === 'detail' && projectId === pid) {
+        items.unshift({
+          id: String(j.item.id),
+          text: String(j.item.text).trim(),
+          done: false,
+          position: Number.isFinite(Number(j.item.position)) ? Number(j.item.position) : 0,
+          subtasks: [],
+        });
+        renderDetailShell();
+        syncOpenCountFromItems();
+      } else {
+        bumpProjectOpenCount(pid, 1);
+      }
       showStatus('');
     } catch {
       showStatus('Could not add task.', true);
@@ -2034,6 +2042,11 @@ export function mountTasksMobile(root, config = {}) {
             }))
             .filter((p) => Number.isFinite(p.id) && p.id > 0)
         : [];
+      for (const [id, count] of openCountOverride) {
+        const i = projects.findIndex((p) => p.id === id);
+        if (i >= 0) projects[i] = { ...projects[i], openCount: count };
+      }
+      openCountOverride.clear();
       sortProjectsInPlace();
       showStatus('');
       renderProjects();

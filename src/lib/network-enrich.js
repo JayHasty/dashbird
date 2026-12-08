@@ -16,6 +16,7 @@ import {
   updateOrganization,
 } from './network-organizations-store.js';
 import { fetchOrgFirmographics } from './network-firmographics.js';
+import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
 import {
   applyQrFactsToContactPatch,
   decodeContactQrFromImage,
@@ -153,15 +154,15 @@ Rules:
  * @param {NodeJS.ProcessEnv} [env]
  */
 function openRouterKey(env = process.env) {
-  return String(env.OPENROUTER_API_KEY || '').trim();
+  return anthropicApiKey(env);
 }
 
 /** Free-tier-safe defaults (paid gpt-4o-mini 402s when OpenRouter credits are empty). */
-const DEFAULT_TEXT_MODEL = 'openai/gpt-oss-20b:free';
+const DEFAULT_TEXT_MODEL = 'openrouter/free';
 /** Keep the chain short — free models often sit until timeout; long chains freeze the wait cursor. */
 const TEXT_FALLBACK_MODELS = [
-  'openai/gpt-oss-20b:free',
-  'meta-llama/llama-3.2-3b-instruct:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3.5-lightning:free',
   'openai/gpt-4o-mini',
 ];
 const DEFAULT_VISION_MODEL = 'google/gemma-4-26b-a4b-it:free';
@@ -228,68 +229,20 @@ function openRouterHeaders(env = process.env) {
  */
 async function openRouterChatJson(args) {
   const env = args.env || process.env;
-  const models = [...new Set((args.models || []).map((m) => String(m || '').trim()).filter(Boolean))];
-  if (!models.length) return { ok: false, error: 'no_model' };
-  const maxTokens = Math.max(64, Math.min(8192, Number(args.maxTokens) || 4096));
   const deadlineAt =
     typeof args.deadlineAt === 'number' && Number.isFinite(args.deadlineAt) ? args.deadlineAt : null;
-  let lastError = 'openrouter_failed';
-  let lastDetail = '';
-
-  for (let i = 0; i < models.length; i++) {
-    const model = models[i];
-    if (deadlineAt != null && Date.now() >= deadlineAt) {
-      lastError = 'enrich_timeout';
-      break;
-    }
-    const defaultTimeout =
-      i === 0 ? OPENROUTER_PRIMARY_TIMEOUT_MS : OPENROUTER_FALLBACK_TIMEOUT_MS;
-    let timeoutMs = Math.max(5_000, Number(args.timeoutMs) || defaultTimeout);
-    if (deadlineAt != null) {
-      timeoutMs = Math.min(timeoutMs, Math.max(3_000, deadlineAt - Date.now()));
-    }
-    let r;
-    try {
-      r = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
-        method: 'POST',
-        headers: openRouterHeaders(env),
-        body: JSON.stringify({
-          model,
-          temperature: args.temperature ?? 0.2,
-          max_tokens: maxTokens,
-          response_format: { type: 'json_object' },
-          messages: args.messages,
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (e) {
-      lastError = String(e?.message || e);
-      continue;
-    }
-    if (!r.ok) {
-      lastDetail = await r.text().catch(() => '');
-      lastError = `openrouter_http_${r.status}`;
-      if (r.status === 401 || r.status === 403) break;
-      if (r.status === 404) continue;
-      if (r.status === 429) {
-        // Shared free pools: one short wait, then stop the chain (do not fan out).
-        const ra = Number(r.headers.get('retry-after'));
-        const waitMs = Number.isFinite(ra) && ra > 0 ? Math.min(Math.max(ra, 2), 30) * 1000 : 2000;
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
-        break;
-      }
-      if (r.status === 402 || r.status >= 500) continue;
-      break;
-    }
-    const j = await r.json().catch(() => ({}));
-    const content = j?.choices?.[0]?.message?.content;
-    if (typeof content === 'string' && content.trim()) {
-      return { ok: true, content, model: String(j?.model || model) };
-    }
-    lastError = 'empty_completion';
+  if (deadlineAt != null && Date.now() >= deadlineAt) {
+    return { ok: false, error: 'enrich_timeout' };
   }
-
-  return { ok: false, error: lastError, detail: lastDetail.slice(0, 400) };
+  let timeoutMs = Math.max(5_000, Number(args.timeoutMs) || OPENROUTER_PRIMARY_TIMEOUT_MS);
+  if (deadlineAt != null) timeoutMs = Math.min(timeoutMs, Math.max(3_000, deadlineAt - Date.now()));
+  const chat = await anthropicChat(env, args.messages, {
+    maxTokens: args.maxTokens || 4096,
+    temperature: args.temperature ?? 0.2,
+    timeoutMs,
+  });
+  if (!chat.ok) return { ok: false, error: chat.error, detail: chat.detail };
+  return { ok: true, content: chat.content, model: chat.model };
 }
 
 /**
@@ -1738,7 +1691,7 @@ export async function enrichContact(contactId, opts = {}, env = process.env) {
   const deadlineAt = startedAt + ENRICH_WALL_MS;
   const stored = await getContactById(contactId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', contact: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', contact: stored };
 
   // Prefer the live card snapshot (newest UI fields) so each Enrich deepens from what you see.
   const contact = applyContactCardHints(stored, opts.card);
@@ -2215,7 +2168,7 @@ export async function enrichContactFromText(contactId, opts = {}, env = process.
 
   const stored = await getContactById(contactId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', contact: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', contact: stored };
 
   const contact = applyContactCardHints(stored, opts.card);
   const sourceLabel = String(opts.sourceLabel || 'text').trim() || 'text';
@@ -2306,7 +2259,7 @@ ${sourceText.slice(0, 28_000)}`,
 export async function enrichContactFromFile(contactId, opts = {}, env = process.env) {
   const stored = await getContactById(contactId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', contact: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', contact: stored };
 
   let mime = String(opts.mimeType || '').toLowerCase().trim();
   let b64 = String(opts.base64 || '').trim();
@@ -2563,7 +2516,7 @@ Rules:
 export async function summarizeContactRelationship(contactId, opts = {}, env = process.env) {
   const stored = await getContactById(contactId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', contact: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', contact: stored };
   const contact = applyContactCardHints(stored, opts.card);
 
   const { fetchSharedEmailsWithContact } = await import('./events-finder-gmail.js');
@@ -2703,7 +2656,7 @@ export async function enrichContactFromEmail(contactId, opts = {}, env = process
 export async function enrichContactFromVoice(contactId, opts = {}, env = process.env) {
   const stored = await getContactById(contactId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', contact: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', contact: stored };
 
   let mime = String(opts.mimeType || 'audio/webm').toLowerCase();
   let b64 = String(opts.base64 || '').trim();
@@ -2766,7 +2719,7 @@ export async function enrichOrganization(orgId, opts = {}, env = process.env) {
   const force = Boolean(opts.force);
   const stored = await getOrganizationById(orgId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', organization: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', organization: stored };
 
   const org = (() => {
     const card = opts.card && typeof opts.card === 'object' ? opts.card : null;

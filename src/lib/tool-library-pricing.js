@@ -766,57 +766,41 @@ async function searchYahooForPricing(query) {
  * @returns {Promise<ToolPricing | null>}
  */
 async function fetchPricingViaOpenRouter(toolName, context = {}) {
-  const provider = String(process.env.TOOL_LIBRARY_AI_PROVIDER || 'openrouter').trim().toLowerCase();
+  const provider = String(process.env.TOOL_LIBRARY_AI_PROVIDER || 'anthropic').trim().toLowerCase();
   if (!provider || provider === 'none') return null;
-  if (provider !== 'openrouter') return null;
+  if (provider !== 'anthropic' && provider !== 'openrouter') return null;
 
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) return null;
-
-  const model = process.env.TOOL_LIBRARY_MODEL || process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini';
-  const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': process.env.OPENROUTER_HTTP_REFERER || 'http://localhost',
-      'X-Title': 'dashbird-tool-library-pricing',
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      max_tokens: 512,
-      response_format: { type: 'json_object' },
-      messages: [
-        {
-          role: 'system',
-          content:
-            'Return JSON only: { "model": "free"|"paid"|"unknown", "lowestTier": string, "summary": string }. ' +
-            'Rules: If there is an ongoing free plan/edition/personal-use tier, model is "free". ' +
-            'When free AND a paid tier exists, lowestTier must be "Free / $X/mo" (or /yr) using the cheapest paid tier — never say freemium. ' +
-            'If free with no paid tier (open source only), lowestTier is "Free". ' +
-            'If the only free option is a time-limited trial, model is "paid" and lowestTier is the cheapest paid price (e.g. "$12/mo"). ' +
-            'If unsure, model "unknown" with empty strings.',
-        },
-        {
-          role: 'user',
-          content: [
-            `Software: ${toolName}`,
-            context.url ? `URL: ${context.url}` : '',
-            context.description ? `Description: ${context.description.slice(0, 400)}` : '',
-            context.htmlExcerpt ? `Page excerpt:\n${context.htmlExcerpt.slice(0, 4000)}` : '',
-          ]
-            .filter(Boolean)
-            .join('\n'),
-        },
-      ],
-    }),
-  });
-
-  if (!r.ok) return null;
-  const j = await r.json();
-  const content = j?.choices?.[0]?.message?.content;
-  if (typeof content !== 'string' || !content.trim()) return null;
+  const { anthropicChat } = await import('./anthropic-chat.js');
+  const chat = await anthropicChat(
+    process.env,
+    [
+      {
+        role: 'system',
+        content:
+          'Return JSON only: { "model": "free"|"paid"|"unknown", "lowestTier": string, "summary": string }. ' +
+          'Rules: If there is an ongoing free plan/edition/personal-use tier, model is "free". ' +
+          'When free AND a paid tier exists, lowestTier must be "Free / $X/mo" (or /yr) using the cheapest paid tier — never say freemium. ' +
+          'If free with no paid tier (open source only), lowestTier is "Free". ' +
+          'If the only free option is a time-limited trial, model is "paid" and lowestTier is the cheapest paid price (e.g. "$12/mo"). ' +
+          'If unsure, model "unknown" with empty strings.',
+      },
+      {
+        role: 'user',
+        content: [
+          `Software: ${toolName}`,
+          context.url ? `URL: ${context.url}` : '',
+          context.description ? `Description: ${context.description.slice(0, 400)}` : '',
+          context.htmlExcerpt ? `Page excerpt:\n${context.htmlExcerpt.slice(0, 4000)}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      },
+    ],
+    { maxTokens: 512, temperature: 0.1, timeoutMs: 30_000 },
+  );
+  if (!chat.ok) return null;
+  const content = chat.content;
+  if (!content.trim()) return null;
   const parsed = JSON.parse(content);
   const pricing = normalizePricing(parsed);
   return isUnknownPricing(pricing) ? null : pricing;

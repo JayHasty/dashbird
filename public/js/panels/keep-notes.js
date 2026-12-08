@@ -449,6 +449,10 @@ export function mountKeepNotes(root) {
   let noteDragActive = false;
   /** @type {Map<string, ReturnType<typeof setTimeout>>} */
   const pendingDeletes = new Map();
+  /** @type {Map<string, ReturnType<typeof setTimeout>>} */
+  const pendingArchives = new Map();
+  const mobileArchiveUndo = root.classList.contains('mobile-shell__pane');
+  const ARCHIVE_UNDO_MS = 5000;
 
   /**
    * @param {object} a
@@ -1040,7 +1044,7 @@ export function mountKeepNotes(root) {
         cardClickTimer = null;
       }
       if (viewingArchived()) beginPendingDelete(card.dataset.id);
-      else void archiveNoteById(card.dataset.id);
+      else requestArchive(card.dataset.id);
     });
 
     const titleEl = document.createElement('h4');
@@ -1101,7 +1105,7 @@ export function mountKeepNotes(root) {
     card.addEventListener('click', () => {
       const id = card.dataset.id;
       if (noteDragActive) return;
-      if (pendingDeletes.has(id)) return;
+      if (pendingDeletes.has(id) || pendingArchives.has(id)) return;
       if (selectMode) {
         toggleSelected(id);
         return;
@@ -1160,6 +1164,7 @@ export function mountKeepNotes(root) {
       othersGrid.append(card);
     }
     for (const id of pendingDeletes.keys()) markCardPendingDelete(id);
+    for (const id of pendingArchives.keys()) markCardPendingArchive(id);
     syncSelectBar();
   }
 
@@ -1202,10 +1207,78 @@ export function mountKeepNotes(root) {
     const timer = pendingDeletes.get(id);
     if (timer) clearTimeout(timer);
     pendingDeletes.delete(id);
+    clearPendingCard(id);
+  }
+
+  /**
+   * @param {string} id
+   */
+  function clearPendingCard(id) {
     const card = root.querySelector(`.keep-notes__card[data-id="${CSS.escape(id)}"]`);
     if (!card) return;
     card.classList.remove('keep-notes__card--pending-delete');
     card.querySelector('.keep-notes__card-undo')?.remove();
+  }
+
+  /**
+   * Mobile archive waits 5 seconds so Undo can cancel it. Desktop archives immediately.
+   * @param {string} id
+   */
+  function requestArchive(id) {
+    if (!id) return;
+    if (mobileArchiveUndo) beginPendingArchive(id);
+    else void archiveNoteById(id);
+  }
+
+  /**
+   * @param {string} id
+   */
+  function markCardPendingArchive(id) {
+    const card = root.querySelector(`.keep-notes__card[data-id="${CSS.escape(id)}"]`);
+    if (!card) return;
+    card.classList.add('keep-notes__card--pending-delete');
+    if (card.querySelector('.keep-notes__card-undo')) return;
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.className = 'keep-notes__btn keep-notes__card-undo';
+    undo.textContent = 'Undo';
+    undo.setAttribute('aria-label', 'Undo archive');
+    undo.addEventListener('click', (e) => {
+      e.stopPropagation();
+      cancelPendingArchive(id);
+    });
+    card.append(undo);
+  }
+
+  /**
+   * @param {string} id
+   */
+  function beginPendingArchive(id) {
+    if (pendingArchives.has(id) || pendingDeletes.has(id)) return;
+    const timer = setTimeout(() => {
+      void performArchive(id);
+    }, ARCHIVE_UNDO_MS);
+    pendingArchives.set(id, timer);
+    markCardPendingArchive(id);
+  }
+
+  /**
+   * @param {string} id
+   */
+  function cancelPendingArchive(id) {
+    const timer = pendingArchives.get(id);
+    if (timer) clearTimeout(timer);
+    pendingArchives.delete(id);
+    clearPendingCard(id);
+  }
+
+  /**
+   * @param {string} id
+   */
+  async function performArchive(id) {
+    if (!pendingArchives.has(id)) return;
+    pendingArchives.delete(id);
+    await archiveNoteById(id);
   }
 
   /**
@@ -1868,7 +1941,7 @@ export function mountKeepNotes(root) {
     const archived = Boolean(editingNote.archived);
     closeEditor();
     if (archived) beginPendingDelete(noteId);
-    else void archiveNoteById(noteId);
+    else requestArchive(noteId);
   });
 
   imageBtn.addEventListener('click', (e) => {

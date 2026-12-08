@@ -248,7 +248,7 @@ async function llmEnrichTool(input, timeoutMs = 30_000) {
   ).catch((e) => ({ ok: false, error: String(e?.message || e) }));
 
   if (!res?.ok || !res.parsed || typeof res.parsed !== 'object') {
-    if (res?.error && res.error !== 'openrouter_not_configured') {
+    if (res?.error && res.error !== 'openrouter_not_configured' && res.error !== 'anthropic_not_configured') {
       console.warn('[tool-library] enrich-missing LLM failed:', res.error);
     }
     return {};

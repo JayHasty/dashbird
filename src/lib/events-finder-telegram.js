@@ -1244,6 +1244,7 @@ function ingestFailHint(why, extra = {}) {
     missing_title: 'Could not find an event name.',
     missing_start: 'Could not find a date/time.',
     openrouter_not_configured: 'OPENROUTER_API_KEY is not set on the server.',
+    anthropic_not_configured: 'ANTHROPIC_API_KEY is not set on the server.',
     empty_album: 'Album had no usable images.',
   };
   const transcript = extra.transcript ? `\nHeard: “${extra.transcript.slice(0, 200)}”` : '';
@@ -3383,6 +3384,7 @@ export async function probeTelegramEventsIntake(env = process.env) {
   const token = telegramBotToken(env);
   const allowed = [...telegramAllowedChatIds(env)];
   const openRouter = Boolean(String(env.OPENROUTER_API_KEY || '').trim());
+  const anthropic = Boolean(String(env.ANTHROPIC_API_KEY || '').trim());
 
   if (!enabled || !token) {
     return {
@@ -3424,13 +3426,13 @@ export async function probeTelegramEventsIntake(env = process.env) {
         queue: telegramIntakeQueueStats(env),
       };
     }
-    if (!openRouter) {
+    if (!anthropic) {
       return {
         active: true,
-        value: `Bot ${username} · OpenRouter missing`,
-        output: 'Voice/photo/NL parse needs OPENROUTER_API_KEY.',
+        value: `Bot ${username} · Anthropic missing`,
+        output: 'Photo and text parse need ANTHROPIC_API_KEY. Voice transcription still needs OPENROUTER_API_KEY.',
         ingestOk: false,
-        ingestTest: 'Fail — OPENROUTER_API_KEY not set',
+        ingestTest: 'Fail — ANTHROPIC_API_KEY not set',
         bot: me,
         allowedChatIds: allowed,
         openRouter,

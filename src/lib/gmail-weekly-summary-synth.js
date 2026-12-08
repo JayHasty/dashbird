@@ -4,6 +4,7 @@
  * otherwise heuristic triage + digest. Cadence: bootstrap, then every 30 minutes.
  */
 import { loadGmailDailySummaryGuide } from './gmail-daily-summary-guide-store.js';
+import { anthropicApiKey } from './anthropic-chat.js';
 import {
   classifyGmailDailySummaryMessages,
   heuristicSynthParsed,
@@ -76,12 +77,12 @@ function envFirst(env, keys) {
  * @param {NodeJS.ProcessEnv} [env]
  */
 function openRouterKey(env = process.env) {
-  return String(env.OPENROUTER_API_KEY || '').trim();
+  return anthropicApiKey(env);
 }
 
 /**
- * Daily Summary can run without OpenRouter (heuristic triage + digest).
- * Set GMAIL_DAILY_SUMMARY_LLM=0 to never send mail to OpenRouter.
+ * Daily Summary can run without a model (heuristic triage + digest).
+ * Set GMAIL_DAILY_SUMMARY_LLM=0 to never send mail to Anthropic.
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function dailySummaryLlmEnabled(env = process.env) {

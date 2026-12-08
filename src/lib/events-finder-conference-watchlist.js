@@ -14,6 +14,7 @@ import {
 } from './events-finder-conference-watchlist-store.js';
 import { assertPublicHttpUrl } from './public-http-url.js';
 import { braveApiEnabled, braveApiWebSearch, braveApiImageSearch } from './brave-search-api.js';
+import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
 import {
   looksLikePasswordGate,
   cookieJarForPasswordSite,
@@ -36,9 +37,9 @@ const RESEARCH_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 const RETRY_MS = 24 * 60 * 60 * 1000;
 
 const TEXT_FALLBACK_MODELS = [
+  'openrouter/free',
   'google/gemma-4-31b-it:free',
-  'openai/gpt-oss-20b:free',
-  'openai/gpt-4o-mini',
+  'nvidia/nemotron-3.5-lightning:free',
 ];
 
 const EXTRACT_SYSTEM = `You extract structured facts about a big conference or festival from web page text.
@@ -1944,16 +1945,7 @@ function extractJsonObject(text) {
  * @param {{ correction?: { field?: string, message?: string } | null, fieldWires?: Record<string, { hint?: string, expectedValue?: string | null }> | null }} [opts]
  */
 async function extractWithOpenRouter(query, pages, env = process.env, opts = {}) {
-  const key = String(env.OPENROUTER_API_KEY || '').trim();
-  if (!key || !pages.length) return null;
-
-  const model = String(
-    env.EVENTS_FINDER_CONFERENCE_MODEL
-      || env.OPENROUTER_FREE_TEXT_MODEL
-      || env.OPENROUTER_MODEL
-      || 'openai/gpt-4o-mini',
-  ).trim();
-  const models = [model, ...TEXT_FALLBACK_MODELS.filter((m) => m !== model)];
+  if (!anthropicApiKey(env) || !pages.length) return null;
 
   /** @type {Record<string, unknown>} */
   const payload = {
@@ -1986,39 +1978,17 @@ async function extractWithOpenRouter(query, pages, env = process.env, opts = {})
     ? `${EXTRACT_SYSTEM}\n\nIMPORTANT: The user provided a correction in userCorrection — apply it. Locate the right figure/date on the pages so future scrapes can find it the same way.`
     : EXTRACT_SYSTEM;
 
-  for (const m of models) {
-    let r;
-    try {
-      r = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': env.OPENROUTER_HTTP_REFERER || 'http://localhost',
-          'X-Title': env.OPENROUTER_X_TITLE || 'dashbird-events-conference',
-        },
-        body: JSON.stringify({
-          model: m,
-          temperature: 0.2,
-          max_tokens: 900,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: JSON.stringify(payload) },
-          ],
-        }),
-        signal: AbortSignal.timeout(45_000),
-      });
-    } catch {
-      continue;
-    }
-    if (!r.ok) continue;
-    const j = await r.json().catch(() => null);
-    const content = j?.choices?.[0]?.message?.content;
-    const parsed = extractJsonObject(typeof content === 'string' ? content : '');
-    if (parsed && typeof parsed === 'object') return parsed;
-  }
-  return null;
+  const chat = await anthropicChat(
+    env,
+    [
+      { role: 'system', content: system },
+      { role: 'user', content: JSON.stringify(payload) },
+    ],
+    { maxTokens: 900, temperature: 0.2, timeoutMs: 45_000 },
+  );
+  if (!chat.ok) return null;
+  const parsed = extractJsonObject(chat.content);
+  return parsed && typeof parsed === 'object' ? parsed : null;
 }
 
 /**

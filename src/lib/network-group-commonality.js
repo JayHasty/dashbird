@@ -3,6 +3,7 @@
  */
 import { getGroupById, updateGroup } from './network-groups-store.js';
 import { loadNetworkContacts } from './network-contacts-store.js';
+import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
 
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 
@@ -26,7 +27,7 @@ Rules:
  * @param {NodeJS.ProcessEnv} [env]
  */
 function openRouterKey(env = process.env) {
-  return String(env.OPENROUTER_API_KEY || '').trim();
+  return anthropicApiKey(env);
 }
 
 /**
@@ -99,32 +100,20 @@ export async function analyzeGroupCommonalities(groupId, env = process.env) {
   }
 
   if (!openRouterKey(env)) {
-    return { ok: false, error: 'openrouter_not_configured', group };
+    return { ok: false, error: 'anthropic_not_configured', group };
   }
 
   const { contacts } = await loadNetworkContacts(env);
   const members = contacts.filter((c) => memberIds.includes(c.id));
   const candidates = contacts.filter((c) => !memberIds.includes(c.id));
 
-  const r = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${openRouterKey(env)}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': env.OPENROUTER_HTTP_REFERER || 'http://localhost',
-      'X-Title': env.OPENROUTER_X_TITLE || 'dashbird-network-groups',
-    },
-    body: JSON.stringify({
-      model: textModel(env),
-      temperature: 0.2,
-      // Free-tier OpenRouter rejects uncapped completion budgets (defaults to 16k → HTTP 402).
-      max_tokens: 2048,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: SYSTEM },
-        {
-          role: 'user',
-          content: `Group: ${group.name}
+  const chat = await anthropicChat(
+    env,
+    [
+      { role: 'system', content: SYSTEM },
+      {
+        role: 'user',
+        content: `Group: ${group.name}
 Description: ${group.description || '(none)'}
 
 Members (${members.length}):
@@ -132,15 +121,12 @@ ${JSON.stringify(members.map(compactContact), null, 2)}
 
 Candidate contacts to suggest (${candidates.length}):
 ${JSON.stringify(candidates.map(compactContact).slice(0, 80), null, 2)}`,
-        },
-      ],
-    }),
-    signal: AbortSignal.timeout(90_000),
-  });
-
-  if (!r.ok) return { ok: false, error: `openrouter_http_${r.status}`, group };
-  const j = await r.json();
-  const parsed = extractJsonObject(j?.choices?.[0]?.message?.content);
+      },
+    ],
+    { maxTokens: 2048, temperature: 0.2, timeoutMs: 90_000 },
+  );
+  if (!chat.ok) return { ok: false, error: chat.error, group };
+  const parsed = extractJsonObject(chat.content);
   if (!parsed || typeof parsed !== 'object') return { ok: false, error: 'parse_failed', group };
 
   const commonalities = (Array.isArray(parsed.commonalities) ? parsed.commonalities : [])

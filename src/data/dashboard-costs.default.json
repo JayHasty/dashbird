@@ -36,15 +36,14 @@
       "active": true
     },
     {
-      "id": "openrouter",
-      "label": "OpenRouter",
-      "usedFor": "AI (Daily Summary, enrich, Tool Library)",
+      "id": "anthropic",
+      "label": "Anthropic",
+      "usedFor": "AI (Daily Summary, enrich, Tool Library, Telegram)",
       "category": "AI features",
       "cadence": "usage",
-      "weeklyUsd": 0,
+      "weeklyUsd": 1,
       "monthlyBudgetUsd": 5,
-      "notes": "Usage billed to your OpenRouter key \u00b7 free-first models when possible",
-      "measuredSource": "openrouter-key",
+      "notes": "Claude Haiku for summaries, news blurbs, network enrich, and Telegram text/photo. Voice transcription still uses OpenRouter until that account is canceled.",
       "active": true
     }
   ]

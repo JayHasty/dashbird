@@ -1,12 +1,14 @@
 /**
  * Classify Dashbird Telegram intake messages: event | todo | note | contact | company.
- * Text/voice use a text model; photos use a vision intake-kind classifier.
+ * Text and photos use Claude Haiku. Voice transcription still uses OpenRouter Whisper.
  */
+import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 
 const DEFAULT_TEXT_MODEL = 'google/gemma-4-31b-it:free';
 const TEXT_FALLBACK_MODELS = [
-  'openai/gpt-oss-20b:free',
+  'openrouter/free',
+  'nvidia/nemotron-3.5-lightning:free',
 ];
 
 const DEFAULT_VISION_MODEL = 'google/gemma-4-26b-a4b-it:free';
@@ -163,6 +165,10 @@ Rules:
  */
 function openRouterKey(env = process.env) {
   return String(env.OPENROUTER_API_KEY || '').trim();
+}
+
+function textKey(env = process.env) {
+  return anthropicApiKey(env);
 }
 
 /**
@@ -592,7 +598,7 @@ export async function classifyTelegramMessage(text, env = process.env) {
     };
   }
 
-  if (!openRouterKey(env)) {
+  if (!textKey(env)) {
     const hints = extractContactHintsFromText(body);
     if (hints.displayName && (hints.phone || hints.email || hints.linkedin)) {
       return {
@@ -633,70 +639,35 @@ export async function classifyTelegramMessage(text, env = process.env) {
     };
   }
 
-  const models = modelChain(textModel(env), TEXT_FALLBACK_MODELS);
-  let lastError = 'openrouter_failed';
-  for (const model of models) {
-    const r = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${openRouterKey(env)}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': env.OPENROUTER_HTTP_REFERER || 'http://localhost',
-        'X-Title': env.OPENROUTER_X_TITLE || 'dashbird-telegram-classifier',
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        // Free-tier OpenRouter rejects uncapped completion budgets (defaults to 16k → HTTP 402).
-        max_tokens: 1024,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: CLASSIFY_SYSTEM },
-          { role: 'user', content: body.slice(0, 4000) },
-        ],
-      }),
-      signal: AbortSignal.timeout(45_000),
-    });
-
-    if (!r.ok) {
-      lastError = `openrouter_http_${r.status}`;
-      if (r.status === 401 || r.status === 403) break;
-      if (r.status === 429) {
-        // Shared free-model pools: do not cascade to more free models after a 429.
-        const ra = Number(r.headers.get('retry-after'));
-        const waitMs = Number.isFinite(ra) && ra > 0 ? Math.min(Math.max(ra, 2), 30) * 1000 : 2000;
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
-        break;
-      }
-      if (r.status === 402 || r.status >= 500) continue;
-      break;
-    }
-    const j = await r.json();
-    const parsed = extractJsonObject(j?.choices?.[0]?.message?.content);
-    if (!parsed || typeof parsed !== 'object') {
-      lastError = 'parse_failed';
-      continue;
-    }
-
-    const type = String(parsed.type || '').toLowerCase();
-    if (!['event', 'todo', 'note', 'contact', 'company'].includes(type)) {
-      lastError = 'bad_type';
-      continue;
-    }
-
-    return {
-      ok: true,
-      type,
-      confidence: Number(parsed.confidence) || 0,
-      reason: String(parsed.reason || '').slice(0, 400) || null,
-      todoText: parsed.todoText != null ? String(parsed.todoText).trim() : null,
-      noteText: parsed.noteText != null ? String(parsed.noteText).trim() : body,
-      contact: normalizeContactPayload(parsed.contact),
-      company: normalizeCompanyPayload(parsed.company),
-    };
+  const chat = await anthropicChat(
+    env,
+    [
+      { role: 'system', content: CLASSIFY_SYSTEM },
+      { role: 'user', content: body.slice(0, 4000) },
+    ],
+    { maxTokens: 1024, temperature: 0.1, timeoutMs: 45_000 },
+  );
+  if (!chat.ok) return { ok: false, error: chat.error };
+  const parsed = extractJsonObject(chat.content);
+  if (!parsed || typeof parsed !== 'object') {
+    return { ok: false, error: 'parse_failed' };
   }
 
-  return { ok: false, error: lastError };
+  const type = String(parsed.type || '').toLowerCase();
+  if (!['event', 'todo', 'note', 'contact', 'company'].includes(type)) {
+    return { ok: false, error: 'bad_type' };
+  }
+
+  return {
+    ok: true,
+    type,
+    confidence: Number(parsed.confidence) || 0,
+    reason: String(parsed.reason || '').slice(0, 400) || null,
+    todoText: parsed.todoText != null ? String(parsed.todoText).trim() : null,
+    noteText: parsed.noteText != null ? String(parsed.noteText).trim() : body,
+    contact: normalizeContactPayload(parsed.contact),
+    company: normalizeCompanyPayload(parsed.company),
+  };
 }
 
 /**
@@ -754,65 +725,31 @@ export function looksLikeFlyerPerformerLineup(contacts) {
 export async function classifyTelegramImage(dataUrl, caption = '', env = process.env) {
   const url = String(dataUrl || '').trim();
   if (!url.startsWith('data:image/')) return { ok: false, error: 'invalid_image' };
-  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured' };
+  if (!textKey(env)) return { ok: false, error: 'anthropic_not_configured' };
 
   const cap = String(caption || '').trim().slice(0, 1000);
-  const models = modelChain(visionModel(env), VISION_FALLBACK_MODELS);
-  let lastError = 'openrouter_failed';
-
-  for (const model of models) {
-    const r = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${openRouterKey(env)}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': env.OPENROUTER_HTTP_REFERER || 'http://localhost',
-        'X-Title': env.OPENROUTER_X_TITLE || 'dashbird-telegram-image-classifier',
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        max_tokens: 4096,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: IMAGE_CLASSIFY_SYSTEM },
+  const chat = await anthropicChat(
+    env,
+    [
+      { role: 'system', content: IMAGE_CLASSIFY_SYSTEM },
+      {
+        role: 'user',
+        content: [
           {
-            role: 'user',
-            content: [
-              {
-                type: 'text',
-                text: cap
-                  ? `Caption from user: ${cap}\nClassify this image and extract CRM fields. If it is a guest/RSVP/attendee list, extract every readable name into contacts.`
-                  : 'Classify this image and extract CRM fields. If it is a guest/RSVP/attendee list, extract every readable name into contacts. No caption provided.',
-              },
-              { type: 'image_url', image_url: { url } },
-            ],
+            type: 'text',
+            text: cap
+              ? `Caption from user: ${cap}\nClassify this image and extract CRM fields. If it is a guest/RSVP/attendee list, extract every readable name into contacts.`
+              : 'Classify this image and extract CRM fields. If it is a guest/RSVP/attendee list, extract every readable name into contacts. No caption provided.',
           },
+          { type: 'image_url', image_url: { url } },
         ],
-      }),
-      signal: AbortSignal.timeout(90_000),
-    });
-
-    if (!r.ok) {
-      lastError = `openrouter_http_${r.status}`;
-      if (r.status === 401 || r.status === 403) break;
-      if (r.status === 429) {
-        // Shared free-model pools: do not cascade to more free models after a 429.
-        const ra = Number(r.headers.get('retry-after'));
-        const waitMs = Number.isFinite(ra) && ra > 0 ? Math.min(Math.max(ra, 2), 30) * 1000 : 2000;
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
-        break;
-      }
-      if (r.status === 402 || r.status >= 500) continue;
-      break;
-    }
-
-    const j = await r.json();
-    const parsed = extractJsonObject(j?.choices?.[0]?.message?.content);
-    if (!parsed || typeof parsed !== 'object') {
-      lastError = 'parse_failed';
-      continue;
-    }
+      },
+    ],
+    { maxTokens: 4096, temperature: 0.1, timeoutMs: 90_000 },
+  );
+  if (!chat.ok) return { ok: false, error: chat.error };
+  const parsed = extractJsonObject(chat.content);
+  if (!parsed || typeof parsed !== 'object') return { ok: false, error: 'parse_failed' };
 
     const kind = String(parsed.kind || '').toLowerCase().trim();
     const allowed = [
@@ -825,10 +762,7 @@ export async function classifyTelegramImage(dataUrl, caption = '', env = process
       'guest_list',
       'other',
     ];
-    if (!allowed.includes(kind)) {
-      lastError = 'bad_kind';
-      continue;
-    }
+    if (!allowed.includes(kind)) return { ok: false, error: 'bad_kind' };
 
     // Caption overrides can nudge kind when vision is unsure.
     const override = parseTelegramTypeOverride(cap);
@@ -938,9 +872,6 @@ export async function classifyTelegramImage(dataUrl, caption = '', env = process
       contacts,
       company: normalizeCompanyPayload(parsed.company),
     };
-  }
-
-  return { ok: false, error: lastError };
 }
 
 /**

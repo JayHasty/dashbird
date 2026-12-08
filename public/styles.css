@@ -7919,6 +7919,46 @@ html.dashbird-view-mobile .page-view--mobile:not([hidden]) {
   -webkit-overflow-scrolling: touch;
 }
 
+/* Phone notes match Keep: one full-width column, 16px titles, 14px body. */
+.mobile-shell__pane.keep-notes .keep-notes__grid {
+  column-count: 1;
+  column-width: auto;
+  column-gap: 0.65rem;
+}
+
+.mobile-shell__pane.keep-notes .keep-notes__card {
+  min-height: 0;
+  margin-bottom: 0.7rem;
+  padding: 0.9rem 1rem 0.95rem;
+  border-radius: 8px;
+  gap: 0.35rem;
+}
+
+.mobile-shell__pane.keep-notes .keep-notes__card-title {
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.35;
+  padding-right: 1.75rem;
+}
+
+.mobile-shell__pane.keep-notes .keep-notes__card-body,
+.mobile-shell__pane.keep-notes .keep-notes__check-item-text {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: rgba(232, 238, 246, 0.9);
+}
+
+.mobile-shell__pane.keep-notes .keep-notes__card-body {
+  max-height: calc(1.45em * 14);
+}
+
+@media (min-width: 700px) {
+  .mobile-shell__pane.keep-notes .keep-notes__grid {
+    column-count: 2;
+    column-width: 18rem;
+  }
+}
+
 .mobile-shell__status,
 .mobile-network__status,
 .mobile-events__status,
