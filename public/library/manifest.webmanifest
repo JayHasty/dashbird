@@ -1,0 +1,41 @@
+{
+  "id": "/library/",
+  "name": "Dashbird Library",
+  "short_name": "Library",
+  "description": "Send a TikTok here to have it checked and filed in your library.",
+  "start_url": "/library/",
+  "scope": "/library/",
+  "display": "standalone",
+  "background_color": "#0a1018",
+  "theme_color": "#0a1018",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/heyhastyjay/dashbird/main/public/library/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://raw.githubusercontent.com/heyhastyjay/dashbird/main/public/library/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://raw.githubusercontent.com/heyhastyjay/dashbird/main/public/library/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "share_target": {
+    "action": "/library/share",
+    "method": "POST",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
+}

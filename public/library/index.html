@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Library — dashbird</title>
+    <meta name="theme-color" content="#0a1018" />
+    <!--
+      use-credentials: on cloud this file sits behind the trusted-device gate, and browsers
+      fetch a manifest without cookies unless the link asks for them.
+    -->
+    <link rel="manifest" href="/library/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="icon" type="image/png" href="/library/icon-192.png" />
+    <link rel="stylesheet" href="/library/library.css?v=4" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="bar__inner">
+        <h1 class="bar__title">Library</h1>
+        <a class="bar__home" href="/">dashbird</a>
+      </div>
+    </header>
+
+    <main class="page">
+      <section id="notice" class="notice" role="status" aria-live="polite" hidden></section>
+
+      <form id="add-form" class="add" autocomplete="off">
+        <label class="visually-hidden" for="add-url">TikTok link</label>
+        <input id="add-url" class="add__input" type="text" inputmode="url" placeholder="Paste a TikTok link" />
+        <button class="btn btn--primary" type="submit">Add</button>
+      </form>
+      <p id="add-msg" class="add__msg" role="status" aria-live="polite"></p>
+
+      <section id="pending" class="pending" aria-label="Being checked" hidden>
+        <h2 class="pending__title">Being checked</h2>
+        <div id="pending-list" class="pending__list"></div>
+      </section>
+
+      <div class="tabs" role="tablist" aria-label="Library views">
+        <button id="tab-kept" class="tab" type="button" role="tab" aria-controls="panel-kept" aria-selected="true">
+          Library <span id="count-kept" class="tab__count"></span>
+        </button>
+        <button
+          id="tab-rejected"
+          class="tab"
+          type="button"
+          role="tab"
+          aria-controls="panel-rejected"
+          aria-selected="false"
+        >
+          Rejected <span id="count-rejected" class="tab__count"></span>
+        </button>
+      </div>
+
+      <section id="panel-kept" role="tabpanel" aria-labelledby="tab-kept">
+        <label class="visually-hidden" for="search">Search topics and videos</label>
+        <input id="search" class="search" type="search" placeholder="Search topics and videos" />
+        <div id="topics" class="topics" aria-label="Topics"></div>
+        <div id="kept-heading" class="list-heading" hidden></div>
+        <div id="kept-list" class="cards"></div>
+      </section>
+
+      <section id="panel-rejected" role="tabpanel" aria-labelledby="tab-rejected" hidden>
+        <p class="hint">
+          Videos the check turned down, each with the reason. Keep anyway puts that video in the library.
+        </p>
+        <div id="rejected-list" class="cards"></div>
+      </section>
+
+      <details id="setup" class="setup">
+        <summary>Send videos here from your phone</summary>
+        <ol class="setup__steps">
+          <li>On your Android phone, open this page in <strong>Chrome</strong>.</li>
+          <li>Tap the <strong>⋮</strong> menu, then <strong>Add to Home screen</strong>, then <strong>Install</strong>.</li>
+          <li>
+            In TikTok, tap <strong>Share</strong> on a video, then <strong>More</strong>, and pick
+            <strong>Library</strong>.
+          </li>
+        </ol>
+        <p class="setup__note">
+          It has to be installed from Chrome; a home-screen shortcut made by another browser will not show up in the
+          share menu.
+        </p>
+        <button id="install-btn" class="btn" type="button" hidden>Install Library</button>
+      </details>
+
+      <p id="status-line" class="status-line"></p>
+    </main>
+
+    <script type="module" src="/library/library.js?v=3"></script>
+  </body>
+</html>

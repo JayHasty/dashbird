@@ -45,6 +45,16 @@
       "monthlyBudgetUsd": 5,
       "notes": "Claude Haiku for summaries, news blurbs, network enrich, and Telegram text/photo. Voice transcription still uses OpenRouter until that account is canceled.",
       "active": true
+    },
+    {
+      "id": "anthropic-video-library",
+      "label": "Anthropic (Video Library)",
+      "usedFor": "Checking shared TikToks before they are filed",
+      "category": "AI features",
+      "cadence": "usage",
+      "weeklyUsd": 1,
+      "notes": "Estimate: about $0.05 per video (Claude Haiku 5.5 plus up to 4 web searches at $0.01 each), at about 20 videos a week. Capped by VIDEO_LIBRARY_DAILY_LIMIT. The Library page shows measured spend.",
+      "active": true
     }
   ]
 }

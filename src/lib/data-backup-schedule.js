@@ -24,6 +24,7 @@ const DAILY_SQLITE_DBS = [
   'events-finder.db',
   'telegram-intake.db',
   'dev-requests.db',
+  'video-library.db',
   'vikunja/db/vikunja.db',
 ];
 
