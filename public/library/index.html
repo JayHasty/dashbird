@@ -12,6 +12,9 @@
     <link rel="manifest" href="/library/manifest.webmanifest?v=2" crossorigin="use-credentials" />
     <link rel="icon" type="image/png" href="/library/icon-192.png" />
     <link rel="stylesheet" href="/library/library.css?v=5" />
+    <script>
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('/library/sw.js');
+    </script>
   </head>
   <body>
     <header class="bar">
