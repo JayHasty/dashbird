@@ -27,12 +27,16 @@ services:
       - ./deploy/Caddyfile.cloud:/etc/caddy/Caddyfile:ro
       # Static portfolio (npm run build:deploy from portfolio/products/website)
       - ./deploy/jayhasty-site:/srv/jayhasty:ro
+      - ./deploy/blueskynav-site:/srv/blueskynav:ro
+      - ./deploy/makeitrain-site:/srv/makeitrain:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
       dashboard:
         condition: service_started
       minipilot:
+        condition: service_started
+      blueskynav-pin:
         condition: service_started
 
   dashboard:
@@ -70,6 +74,15 @@ services:
     depends_on:
       vikunja:
         condition: service_started
+
+  blueskynav-pin:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    command: ["python", "-u", "/app/pin-resolve.py"]
+    volumes:
+      - ./deploy/blueskynav-site/pin-resolve.py:/app/pin-resolve.py:ro
+    expose:
+      - "8791"
 
   minipilot:
     image: node:22-alpine
