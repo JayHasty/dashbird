@@ -35,7 +35,15 @@ export function mountPageTabs(mountEl, opts) {
     tabsWrap.append(tab.el);
   }
 
-  mountEl.append(tabsWrap);
+  // The Video Library is its own page (the phone installs it as a share target), so it is a
+  // link beside the tabs rather than a tab.
+  const libraryLink = document.createElement('a');
+  libraryLink.className = 'topbar__tab';
+  libraryLink.href = '/library/';
+  libraryLink.textContent = 'Library';
+  libraryLink.style.textDecoration = 'none';
+
+  mountEl.append(tabsWrap, libraryLink);
 
   /** @returns {DashbirdPage} */
   function loadPage() {

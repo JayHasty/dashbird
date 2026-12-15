@@ -111,6 +111,8 @@ import dailyScratchRouter from './routes/daily-scratch.js';
 import nowRouter from './routes/now.js';
 import bookmarksRouter from './routes/bookmarks.js';
 import devAgentLogRouter from './routes/dev-agent-log.js';
+import videoLibraryRouter, { videoLibraryShareRouter } from './routes/video-library.js';
+import { startVideoLibraryWorker } from './lib/video-library-pipeline.js';
 import trustedDeviceAuthRouter, {
   deviceBindHandler,
   trustedDeviceGateMiddleware,
@@ -233,6 +235,9 @@ app.use('/api/daily-scratch', dailyScratchRouter);
 app.use('/api/now', nowRouter);
 app.use('/api/bookmarks', bookmarksRouter);
 app.use('/api/dev-agent-log', devAgentLogRouter);
+app.use('/api/video-library', videoLibraryRouter);
+// Phone share sheet → "Library" app → POST here (see public/library/manifest.webmanifest).
+app.use('/library/share', videoLibraryShareRouter);
 
 
 app.get('*', (req, res) => {
@@ -294,6 +299,7 @@ app.listen(port, '0.0.0.0', () => {
   kick(() => startTravelBriefDailyRefreshScheduler(), 1195);
   kick(() => startGmailWeeklySummaryScheduler(), 1250);
   kick(() => startExtremePriorityPoller(), 1280);
+  kick(() => startVideoLibraryWorker(), 1300);
   kick(() => startNowExecutiveScheduler(), 1400);
   kick(() => warmGoogleCalendarCache(), 1200);
   kick(() => startCalendarPresenceIndexScheduler(), 1500);

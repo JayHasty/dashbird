@@ -76,6 +76,10 @@ data/network.db
 data/network.db-wal
 data/network.db-shm
 data/network-assets/*
+data/video-library.db
+data/video-library.db-wal
+data/video-library.db-shm
+data/video-library/
 data/backups/
 data/friendzies-2025-import.json
 !data/network-assets/.gitkeep
