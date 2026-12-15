@@ -14,7 +14,6 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import express, { Router } from 'express';
 import { acceptSharedLink, requeueItem, videoLibraryStatus } from '../lib/video-library-pipeline.js';
-import { canonicalTiktokUrl, parseTiktokUrl } from '../lib/video-library-tiktok.js';
 import {
   VIDEO_LIBRARY_COVERS_DIR,
   addItemProject,
@@ -222,34 +221,20 @@ router.get('/cover/:id', (req, res) => {
 export default router;
 
 /**
- * A TikTok URL we are willing to hand back to the TikTok app. Built only from a parsed post,
- * never from the raw share text.
- * @param {{ url?: string }} item
- */
-function shareReturnUrl(item) {
-  const parsed = parseTiktokUrl(item?.url || '');
-  if (!parsed) return '';
-  if (parsed.kind === 'post' && parsed.videoId && parsed.handle) return canonicalTiktokUrl(parsed);
-  try {
-    const u = new URL(String(item.url));
-    const host = u.hostname.toLowerCase();
-    if (!['www.tiktok.com', 'tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'].includes(host)) return '';
-    if (u.username || u.password || u.search || u.hash) return '';
-    return `https://${host}${u.pathname}`;
-  } catch {
-    return '';
-  }
-}
-
-/**
- * The share sheet opens Library on top of TikTok. This page closes itself so TikTok,
- * still on the same video, is in front again. The check keeps running on the server.
+ * Android opens Library on top of TikTok to deliver a share. Close that screen at once.
+ * Relaunching TikTok from here kept this page up for seconds, so this only closes.
  * @param {import('express').Response} res
- * @param {{ heading: string, body: string, returnUrl?: string, leave?: boolean }} copy
+ * @param {{ heading: string, body: string, leave?: boolean }} copy
  */
 function sendShareToast(res, copy) {
-  const back = JSON.stringify(copy.returnUrl || '');
-  const leave = copy.leave ? 'true' : 'false';
+  const leave = copy.leave
+    ? `<script>
+        if ('serviceWorker' in navigator) navigator.serviceWorker.register('/library/sw.js');
+        window.open('', '_self');
+        window.close();
+        history.back();
+      </script>`
+    : '';
   res
     .status(200)
     .type('html')
@@ -260,12 +245,12 @@ function sendShareToast(res, copy) {
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0a1018">
   <title>Library</title>
+  ${leave}
   <style>
     body { margin: 0; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
       background: #0a1018; color: #f2f6ff; font: 17px/1.45 system-ui, sans-serif; padding: 1.5rem; }
-    main { max-width: 22rem; }
-    h1 { margin: 0 0 0.5rem; font-size: 1.45rem; font-weight: 650; }
-    p { margin: 0; color: rgba(230, 238, 255, 0.75); }
+    h1 { margin: 0; font-size: 1.2rem; font-weight: 650; }
+    p { margin: 0.4rem 0 0; color: rgba(230, 238, 255, 0.75); }
   </style>
 </head>
 <body>
@@ -273,23 +258,6 @@ function sendShareToast(res, copy) {
     <h1>${copy.heading}</h1>
     <p>${copy.body}</p>
   </main>
-  <script>
-    (function () {
-      const back = ${back};
-      if (!${leave}) return;
-      function openTikTok() {
-        if (!back) return;
-        let u;
-        try { u = new URL(back); } catch { return; }
-        if (u.protocol !== 'https:' || !/(^|\\.)tiktok\\.com$/i.test(u.hostname)) return;
-        const fallback = encodeURIComponent(u.toString());
-        location.replace('intent://' + u.host + u.pathname + '#Intent;scheme=https;action=android.intent.action.VIEW;S.browser_fallback_url=' + fallback + ';end');
-      }
-      window.close();
-      setTimeout(() => { if (document.visibilityState === 'visible') history.back(); }, 200);
-      setTimeout(() => { if (document.visibilityState === 'visible') openTikTok(); }, 600);
-    })();
-  </script>
 </body>
 </html>`);
 }
@@ -309,6 +277,10 @@ videoLibraryShareRouter.post('/', (req, res) => {
     String(b.text || '').slice(0, 4000),
     String(b.title || '').slice(0, 500),
   );
+  if (req.query.bg === '1') {
+    res.status(result.ok ? 204 : 400).end();
+    return;
+  }
   if (!result.ok) {
     sendShareToast(res, {
       heading: "That didn't save",
@@ -319,11 +291,9 @@ videoLibraryShareRouter.post('/', (req, res) => {
     });
     return;
   }
-  const done = result.item.status === 'kept' || result.item.status === 'rejected';
   sendShareToast(res, {
-    heading: done ? 'Already in your Library' : 'Checking this video',
-    body: 'Taking you back to TikTok.',
-    returnUrl: shareReturnUrl(result.item),
+    heading: 'Checking this video',
+    body: '',
     leave: true,
   });
 });
