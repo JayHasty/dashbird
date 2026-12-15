@@ -873,7 +873,7 @@ async function onAdd(/** @type {Event} */ ev) {
   const input = /** @type {HTMLInputElement} */ ($('add-url'));
   const url = input.value.trim();
   if (!url) return;
-  setAddMessage('');
+  setAddMessage('Checking it. You can keep using this page.');
   try {
     const data = await api('/items', {
       method: 'POST',
@@ -897,7 +897,16 @@ function readShareParams() {
   const params = new URLSearchParams(window.location.search);
   const added = params.get('added');
   const shareError = params.get('share_error');
-  if (added && /^\d{1,12}$/.test(added)) state.watchId = Number(added);
+  if (added && /^\d{1,12}$/.test(added)) {
+    state.watchId = Number(added);
+    const box = $('notice');
+    box.hidden = false;
+    box.className = 'notice';
+    box.replaceChildren(
+      el('p', { class: 'notice__head', text: 'Checking this video' }),
+      el('p', { class: 'notice__body', text: 'It runs in the background. You can leave this page.' }),
+    );
+  }
   if (shareError) {
     setAddMessage(
       shareError === 'not_a_post'

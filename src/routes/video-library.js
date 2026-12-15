@@ -221,9 +221,47 @@ router.get('/cover/:id', (req, res) => {
 export default router;
 
 /**
+ * Tiny page for a share. The check is already queued; this only tells Jay so they can
+ * switch back to TikTok instead of waiting on the Library page.
+ * @param {import('express').Response} res
+ * @param {{ heading: string, body: string, href?: string }} copy
+ */
+function sendShareToast(res, copy) {
+  const href = copy.href ? `<a href="${copy.href}">Open Library</a>` : '';
+  res
+    .status(200)
+    .type('html')
+    .send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a1018">
+  <title>Library</title>
+  <style>
+    body { margin: 0; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+      background: #0a1018; color: #f2f6ff; font: 17px/1.45 system-ui, sans-serif;
+      padding: calc(1.5rem + env(safe-area-inset-top)) 1.5rem calc(1.5rem + env(safe-area-inset-bottom)); }
+    main { max-width: 22rem; }
+    h1 { margin: 0 0 0.5rem; font-size: 1.45rem; font-weight: 650; }
+    p { margin: 0; color: rgba(230, 238, 255, 0.75); }
+    a { display: inline-block; margin-top: 1.4rem; color: #6ec8ff; font-weight: 650; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>${copy.heading}</h1>
+    <p>${copy.body}</p>
+    ${href}
+  </main>
+</body>
+</html>`);
+}
+
+/**
  * Web Share Target endpoint. The installed "Library" app on the phone POSTs the shared text here
- * (application/x-www-form-urlencoded: title, text, url), and gets sent on to the Library page,
- * which shows this video's progress and verdict.
+ * (application/x-www-form-urlencoded: title, text, url). The row is queued before this responds,
+ * and the response is a toast so Jay can switch back to TikTok while the check runs.
  */
 export const videoLibraryShareRouter = Router();
 videoLibraryShareRouter.use(express.urlencoded({ extended: false, limit: '16kb' }));
@@ -236,10 +274,24 @@ videoLibraryShareRouter.post('/', (req, res) => {
     String(b.title || '').slice(0, 500),
   );
   if (!result.ok) {
-    res.redirect(303, `/library/?share_error=${result.error}`);
+    sendShareToast(res, {
+      heading: "That didn't save",
+      body:
+        result.error === 'not_a_post'
+          ? "That wasn't a TikTok video. Share a video from the TikTok app."
+          : "That share didn't include a TikTok link.",
+    });
     return;
   }
-  res.redirect(303, `/library/?added=${result.item.id}`);
+  const done = result.item.status === 'kept' || result.item.status === 'rejected';
+  const id = Number(result.item.id);
+  sendShareToast(res, {
+    heading: done ? 'Already in your Library' : 'Checking this video',
+    body: done
+      ? 'Switch back to TikTok.'
+      : 'It runs in the background. Switch back to TikTok. It will be in the Library when it is done.',
+    href: Number.isInteger(id) && id > 0 ? `/library/?added=${id}` : '/library/',
+  });
 });
 
 // Opening the share URL directly (or a browser that sends GET) just lands on the page.
