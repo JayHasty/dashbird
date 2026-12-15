@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Source for icon-192.png / icon-512.png / icon-maskable-512.png (regenerate with scripts/build-library-icons.mjs). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16303f"/>
+      <stop offset="1" stop-color="#0a1018"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <!-- A bookmark (saved) with a play mark (video). Kept inside the middle 60% so launcher masks never clip it. -->
+  <path d="M184 126h144a22 22 0 0 1 22 22v238l-94-60-94 60V148a22 22 0 0 1 22-22z" fill="#7bffce"/>
+  <path d="M234 188l64 41-64 41z" fill="#0a1018"/>
+</svg>

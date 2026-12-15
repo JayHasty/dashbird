@@ -192,11 +192,22 @@ export function isTrustedDeviceShellPath(path) {
   return p === '/' || p === '/index.html';
 }
 
+/**
+ * Chrome's install check downloads manifest icons with credentials omitted. These three
+ * files are the Library app icon and nothing else, so the install can succeed behind the gate.
+ * @param {string} path
+ */
+export function isLibraryInstallIconPath(path) {
+  const p = String(path || '').split('?')[0];
+  return p === '/library/icon-192.png' || p === '/library/icon-512.png' || p === '/library/icon-maskable-512.png';
+}
+
 export function isTrustedDeviceAuthExemptPath(path) {
   const p = String(path || '');
   return (
     p === '/api/trusted-device/auth' ||
     p === '/auth/device-bind' ||
-    isTrustedDeviceShellPath(p)
+    isTrustedDeviceShellPath(p) ||
+    isLibraryInstallIconPath(p)
   );
 }

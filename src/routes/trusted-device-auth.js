@@ -9,6 +9,7 @@ import {
   buildTrustedDeviceSetCookie,
   isAllowlistedDeviceId,
   isTrustedDeviceAuthEnabled,
+  isLibraryInstallIconPath,
   isTrustedDeviceAuthExemptPath,
   isTrustedDeviceShellPath,
   parseDeviceIdFromCookie,
@@ -148,7 +149,11 @@ router.all('/auth', async (req, res) => {
     return;
   }
   const method = forwardedMethod(req);
-  if ((method === 'GET' || method === 'HEAD') && isTrustedDeviceShellPath(forwardedRequestPath(req))) {
+  const forwardedPath = forwardedRequestPath(req);
+  if (
+    (method === 'GET' || method === 'HEAD') &&
+    (isTrustedDeviceShellPath(forwardedPath) || isLibraryInstallIconPath(forwardedPath))
+  ) {
     clearJunkDeviceIdCookie(res, deviceId);
     res.status(200).end();
     return;
