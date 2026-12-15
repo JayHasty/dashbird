@@ -153,7 +153,10 @@ Write the reason for Jay in one plain sentence. For a rejection, say specificall
 Fill in the card whether you keep or reject, because Jay can overrule a rejection and the card is then what gets filed.
 
 - title: what this is, in 4 to 9 words, as a label rather than a headline. No hype, no emoji.
-- summary: 2 or 3 sentences with the actual takeaway, written so a reader gets the value without watching.
+- summary: exactly three sentences, and no more.
+  1. Rank how important this is to Jay and say why, in one sentence. Use one of these ranks: Essential, High, Useful, Minor. Essential means he would be worse off without it. High means it is worth acting on soon. Useful means it is worth keeping for the right situation. Minor means it is a small tip, not a priority. Lead with the rank.
+  2. What the video is about, in one sentence.
+  3. The punchline: the one thing he should remember or do, in one sentence.
 - topics: 1 to 4 short lowercase names someone would type to find this, most specific first, such as "api security", "sourdough starter", "claude code", or "drip irrigation". Reuse a topic from the existing list below when one fits rather than creating a near-duplicate.
 - kind and domains: pick from the allowed values.
 - shelf: "evergreen" if this will still be right in two years, "dated" if it depends on a product version, price, or a fast-moving field.
@@ -207,7 +210,11 @@ const VERDICT_TOOL = {
         description: 'What to use instead, when best_option or current fails. Empty string otherwise.',
       },
       title: { type: 'string' },
-      summary: { type: 'string' },
+      summary: {
+        type: 'string',
+        description:
+          'Exactly three sentences. 1: rank (Essential, High, Useful, or Minor) and why it matters. 2: what the video is about. 3: the punchline. No fourth sentence.',
+      },
       topics: { type: 'array', items: { type: 'string' } },
       kind: { type: 'string', enum: VIDEO_KINDS },
       domains: { type: 'array', items: { type: 'string', enum: VIDEO_DOMAINS } },
@@ -350,6 +357,22 @@ export function buildVideoBrief(video, ctx) {
 }
 
 /**
+ * Keep the first three sentences. Abbreviations like "U.S." can split early; the prompt is the real limit.
+ * @param {string} text
+ */
+function threeSentences(text) {
+  const parts = String(text || '')
+    .trim()
+    .match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g);
+  if (!parts || parts.length <= 3) return String(text || '').trim();
+  return parts
+    .slice(0, 3)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
+/**
  * @param {unknown} v
  * @param {number} max
  */
@@ -427,7 +450,7 @@ export function normalizeVerdict(raw, ctx = {}) {
   }
 
   const title = str(raw.title, 120);
-  const summary = str(raw.summary, 900);
+  const summary = threeSentences(str(raw.summary, 900));
   const reason = str(overruledReason || raw.reason, 500);
   if (!title || !reason) return null;
 
