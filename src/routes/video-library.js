@@ -14,6 +14,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import express, { Router } from 'express';
 import { acceptSharedLink, requeueItem, videoLibraryStatus } from '../lib/video-library-pipeline.js';
+import { canonicalTiktokUrl, parseTiktokUrl } from '../lib/video-library-tiktok.js';
 import {
   VIDEO_LIBRARY_COVERS_DIR,
   addItemProject,
@@ -221,13 +222,34 @@ router.get('/cover/:id', (req, res) => {
 export default router;
 
 /**
- * Tiny page for a share. The check is already queued; this only tells Jay so they can
- * switch back to TikTok instead of waiting on the Library page.
+ * A TikTok URL we are willing to hand back to the TikTok app. Built only from a parsed post,
+ * never from the raw share text.
+ * @param {{ url?: string }} item
+ */
+function shareReturnUrl(item) {
+  const parsed = parseTiktokUrl(item?.url || '');
+  if (!parsed) return '';
+  if (parsed.kind === 'post' && parsed.videoId && parsed.handle) return canonicalTiktokUrl(parsed);
+  try {
+    const u = new URL(String(item.url));
+    const host = u.hostname.toLowerCase();
+    if (!['www.tiktok.com', 'tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'].includes(host)) return '';
+    if (u.username || u.password || u.search || u.hash) return '';
+    return `https://${host}${u.pathname}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The share sheet opens Library on top of TikTok. This page closes itself so TikTok,
+ * still on the same video, is in front again. The check keeps running on the server.
  * @param {import('express').Response} res
- * @param {{ heading: string, body: string, href?: string }} copy
+ * @param {{ heading: string, body: string, returnUrl?: string, leave?: boolean }} copy
  */
 function sendShareToast(res, copy) {
-  const href = copy.href ? `<a href="${copy.href}">Open Library</a>` : '';
+  const back = JSON.stringify(copy.returnUrl || '');
+  const leave = copy.leave ? 'true' : 'false';
   res
     .status(200)
     .type('html')
@@ -240,20 +262,34 @@ function sendShareToast(res, copy) {
   <title>Library</title>
   <style>
     body { margin: 0; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
-      background: #0a1018; color: #f2f6ff; font: 17px/1.45 system-ui, sans-serif;
-      padding: calc(1.5rem + env(safe-area-inset-top)) 1.5rem calc(1.5rem + env(safe-area-inset-bottom)); }
+      background: #0a1018; color: #f2f6ff; font: 17px/1.45 system-ui, sans-serif; padding: 1.5rem; }
     main { max-width: 22rem; }
     h1 { margin: 0 0 0.5rem; font-size: 1.45rem; font-weight: 650; }
     p { margin: 0; color: rgba(230, 238, 255, 0.75); }
-    a { display: inline-block; margin-top: 1.4rem; color: #6ec8ff; font-weight: 650; }
   </style>
 </head>
 <body>
   <main>
     <h1>${copy.heading}</h1>
     <p>${copy.body}</p>
-    ${href}
   </main>
+  <script>
+    (function () {
+      const back = ${back};
+      if (!${leave}) return;
+      function openTikTok() {
+        if (!back) return;
+        let u;
+        try { u = new URL(back); } catch { return; }
+        if (u.protocol !== 'https:' || !/(^|\\.)tiktok\\.com$/i.test(u.hostname)) return;
+        const fallback = encodeURIComponent(u.toString());
+        location.replace('intent://' + u.host + u.pathname + '#Intent;scheme=https;action=android.intent.action.VIEW;S.browser_fallback_url=' + fallback + ';end');
+      }
+      window.close();
+      setTimeout(() => { if (document.visibilityState === 'visible') history.back(); }, 200);
+      setTimeout(() => { if (document.visibilityState === 'visible') openTikTok(); }, 600);
+    })();
+  </script>
 </body>
 </html>`);
 }
@@ -284,13 +320,11 @@ videoLibraryShareRouter.post('/', (req, res) => {
     return;
   }
   const done = result.item.status === 'kept' || result.item.status === 'rejected';
-  const id = Number(result.item.id);
   sendShareToast(res, {
     heading: done ? 'Already in your Library' : 'Checking this video',
-    body: done
-      ? 'Switch back to TikTok.'
-      : 'It runs in the background. Switch back to TikTok. It will be in the Library when it is done.',
-    href: Number.isInteger(id) && id > 0 ? `/library/?added=${id}` : '/library/',
+    body: 'Taking you back to TikTok.',
+    returnUrl: shareReturnUrl(result.item),
+    leave: true,
   });
 });
 
