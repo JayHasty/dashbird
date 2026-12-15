@@ -11,7 +11,7 @@
     -->
     <link rel="manifest" href="/library/manifest.webmanifest?v=2" crossorigin="use-credentials" />
     <link rel="icon" type="image/png" href="/library/icon-192.png" />
-    <link rel="stylesheet" href="/library/library.css?v=5" />
+    <link rel="stylesheet" href="/library/library.css?v=7" />
     <script>
       if ('serviceWorker' in navigator) navigator.serviceWorker.register('/library/sw.js');
     </script>
@@ -56,6 +56,12 @@
       </div>
 
       <section id="panel-kept" role="tabpanel" aria-labelledby="tab-kept">
+        <section class="folders" aria-labelledby="folders-title">
+          <h2 id="folders-title" class="folders__title">Folders</h2>
+          <p class="folders__note">The collection names stay. These six are the doors in front of them.</p>
+          <div id="folder-doors" class="folders__doors"></div>
+          <div id="folder-tags" class="folders__tags" hidden></div>
+        </section>
         <label class="visually-hidden" for="search">Search topics and videos</label>
         <input id="search" class="search" type="search" placeholder="Search topics and videos" />
         <div id="projects" class="projects" aria-label="Projects"></div>
@@ -71,22 +77,9 @@
         <div id="rejected-list" class="cards"></div>
       </section>
 
-      <details id="setup" class="setup">
-        <summary>Send videos here from your phone</summary>
-        <ol class="setup__steps">
-          <li>On the Android phone, open this page in <strong>Chrome</strong>.</li>
-          <li>Tap <strong>⋮</strong>, then <strong>Install app</strong>. It has to install.</li>
-          <li>In TikTok, tap <strong>Share</strong>, then <strong>More</strong>, then <strong>Library</strong>.</li>
-        </ol>
-        <p class="setup__note">
-          Create shortcut does not show up in TikTok. Remove that shortcut, then install again from Chrome.
-        </p>
-        <button id="install-btn" class="btn" type="button" hidden>Install Library</button>
-      </details>
-
       <p id="status-line" class="status-line"></p>
     </main>
 
-    <script type="module" src="/library/library.js?v=5"></script>
+    <script type="module" src="/library/library.js?v=7"></script>
   </body>
 </html>

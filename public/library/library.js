@@ -14,8 +14,128 @@ const CHECKS = [
   ['useful', 'Useful', 'Not useful', 'Possibly useful'],
 ];
 
+/** TikTok collection counts on @heyheyjaybird, Dec 15, 2026. A video sits in one tag. */
+const FOLDERS = [
+  {
+    id: 'workbench',
+    name: 'Workbench',
+    opens: 'The app, the course, and the tools you sit down to use.',
+    tags: [
+      ['ai tools', 530],
+      ['programming', 30],
+      ['chat gpt', 29],
+      ['tools', 12],
+      ['ai dashboard', 3],
+      ['Cyber privacy', 3],
+      ['bird tech', 1],
+    ],
+  },
+  {
+    id: 'mind',
+    name: 'Mind and body',
+    opens: 'Advice, health, relationships, and study.',
+    tags: [
+      ['advice', 470],
+      ['liberation', 26],
+      ['relationship advice', 22],
+      ['therapy', 19],
+      ['education', 13],
+      ['health', 13],
+      ['working out', 12],
+      ['Spanish', 6],
+      ['Spanish', 5],
+      ['philosophy and society', 3],
+      ['peptides', 2],
+      ['fundamentals', 2],
+      ['personal coaching', 1],
+      ['dating', 1],
+      ['dating game', 1],
+      ['language', 1],
+    ],
+  },
+  {
+    id: 'play',
+    name: 'Play',
+    opens: 'Music, trips, jokes, and videos to pass on.',
+    tags: [
+      ['music', 196],
+      ['travel', 46],
+      ['share!!', 37],
+      ['tricks', 26],
+      ['dance', 23],
+      ['shopping', 23],
+      ['funny', 14],
+      ['produce events', 12],
+      ['cool science', 9],
+      ['events', 8],
+      ['group games', 5],
+      ['recommendations', 4],
+      ['new', 4],
+      ['be funny', 3],
+      ['nuclear', 3],
+      ['lean music theory', 2],
+      ['games', 1],
+    ],
+  },
+  {
+    id: 'work',
+    name: 'Work',
+    opens: 'The business, the money, and getting hired.',
+    tags: [
+      ['Business', 229],
+      ['financial advice', 44],
+      ['content creation', 38],
+      ['resume', 24],
+      ['leadership/operations', 23],
+      ['marketing', 16],
+      ['people management', 6],
+      ['hustles', 4],
+      ['opportunities', 3],
+      ['Branding', 2],
+    ],
+  },
+  {
+    id: 'home',
+    name: 'Home',
+    opens: 'Land, kitchen, and fixing things.',
+    tags: [
+      ['homesteading', 100],
+      ['food /recipes', 68],
+      ['make things', 34],
+      ['knots', 25],
+      ['life hacks', 14],
+      ['food processing', 12],
+      ['food /bread', 8],
+      ['kitchen tricks', 6],
+      ['grow things', 3],
+      ['insect husbandry', 0],
+    ],
+  },
+  {
+    id: 'studio',
+    name: 'Studio',
+    opens: 'Art, clothes, and how you look.',
+    tags: [
+      ['make art', 168],
+      ['sewing', 21],
+      ['taste/ digital art', 11],
+      ['Halloween costume ideas 2026', 10],
+      ['scarf core', 8],
+      ['haircut', 6],
+      ['fashion', 4],
+      ['food art', 3],
+      ['Halloween costume', 1],
+      ['makeup', 1],
+      ['nail art', 1],
+      ['hair', 1],
+    ],
+  },
+];
+
 const state = {
   tab: 'kept',
+  /** @type {string} */
+  folder: '',
   topic: '',
   q: '',
   /** @type {{ topic: string, count: number }[]} */
@@ -389,6 +509,48 @@ function renderTabs() {
   const c = state.status?.counts;
   $('count-kept').textContent = c ? String(c.kept) : '';
   $('count-rejected').textContent = c ? String(c.rejected) : '';
+}
+
+function renderFolders() {
+  const doors = $('folder-doors');
+  const tags = $('folder-tags');
+  if (!doors || !tags) return;
+  doors.replaceChildren();
+  for (const folder of FOLDERS) {
+    const count = folder.tags.reduce((sum, tag) => sum + tag[1], 0);
+    doors.append(
+      el(
+        'button',
+        {
+          class: 'door',
+          type: 'button',
+          'aria-pressed': String(state.folder === folder.id),
+          onclick: () => {
+            state.folder = state.folder === folder.id ? '' : folder.id;
+            renderFolders();
+          },
+        },
+        [
+          el('span', { class: 'door__name', text: folder.name }),
+          el('span', { class: 'door__count', text: plural(count, 'video', 'videos') }),
+          el('span', { class: 'door__line', text: folder.opens }),
+        ],
+      ),
+    );
+  }
+  const open = FOLDERS.find((folder) => folder.id === state.folder);
+  tags.replaceChildren();
+  tags.hidden = !open;
+  if (!open) return;
+  tags.setAttribute('aria-label', `Tags in ${open.name}`);
+  for (const [name, videos] of open.tags) {
+    tags.append(
+      el('span', { class: 'chip chip--static' }, [
+        name,
+        el('span', { class: 'chip__count', text: String(videos) }),
+      ]),
+    );
+  }
 }
 
 function renderProjects() {
@@ -919,35 +1081,8 @@ function readShareParams() {
   if (added || shareError) window.history.replaceState(null, '', window.location.pathname);
 }
 
-function setupInstall() {
-  const standalone = window.matchMedia('(display-mode: standalone)').matches;
-  if (standalone) {
-    $('setup').hidden = true;
-    return;
-  }
-  /** @type {any} */
-  let promptEvent = null;
-  const btn = $('install-btn');
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    promptEvent = e;
-    btn.hidden = false;
-  });
-  btn.addEventListener('click', async () => {
-    if (!promptEvent) return;
-    promptEvent.prompt();
-    await promptEvent.userChoice.catch(() => {});
-    promptEvent = null;
-    btn.hidden = true;
-  });
-  window.addEventListener('appinstalled', () => {
-    btn.hidden = true;
-  });
-}
-
 function init() {
   readShareParams();
-  setupInstall();
 
   $('add-form').addEventListener('submit', onAdd);
   $('tab-kept').addEventListener('click', () => {
@@ -973,6 +1108,7 @@ function init() {
   });
 
   renderTabs();
+  renderFolders();
   refreshAll().catch(() => {
     $('status-line').textContent = "Couldn't load the library. Reload to try again.";
     $('status-line').classList.add('status-line--bad');
