@@ -19,6 +19,8 @@ import {
   extractPlatformUrls,
   gmailEventsQuery,
   parseClockToken,
+  pickBestPlatformUrl,
+  platformUrlScore,
   sourceFromPlatformUrls,
   ymdAtLocalTimeIso,
 } from '../src/lib/events-finder-gmail.js';
@@ -91,6 +93,7 @@ assert.ok(
 
 const defaultQuery = buildDefaultGmailEventsQuery();
 assert.equal(gmailEventsQuery({}), defaultQuery);
+assert.match(defaultQuery, /^newer_than:30d /);
 assert.match(defaultQuery, /\bparties\b/);
 assert.match(defaultQuery, /bonobonetwork\.com/);
 assert.match(defaultQuery, /plra\.io/);
@@ -202,6 +205,39 @@ const lumaEvents = eventsFromGmailMessage(luma, 'America/Los_Angeles');
 assert.equal(lumaEvents.length, 1);
 assert.equal(lumaEvents[0].source, 'luma');
 assertLocalYmd(lumaEvents[0].start, '2026-10-12');
+
+assert.ok(
+  GMAIL_EVENTS_SUBJECT_TERMS.includes('"fuckup nights"'),
+  'subject terms must include fuckup nights',
+);
+const profile = 'https://fuckupnights.us8.list-manage.com/profile?u=1&id=2&e=3';
+const campaign = 'https://mailchi.mp/fuckupnights/fuckup-nights-for-companies-december-questions-7270333?e=abc';
+assert.equal(platformUrlScore(profile), 0);
+assert.ok(platformUrlScore(campaign) >= 70);
+assert.equal(pickBestPlatformUrl([profile, campaign]), campaign);
+
+const fun = shapePlainMessage({
+  id: 'fun1',
+  subject: 'Are You Asking the Right Questions?',
+  from: 'Fuckup Nights | Failure stories <hola@fuckupnights.com>',
+  date: 'Mon, 15 Dec 2026 01:31:02 -0800',
+  text: [
+    'Read in browser: https://mailchi.mp/fuckupnights/fuckup-nights-for-companies-december-questions-7270333?e=abc',
+    'Two events: STP Summit and Mexico Tech Week.',
+    'https://en.fuckupnights.com/at-work',
+    'https://fuckupnights.us8.list-manage.com/profile?u=1&id=2&e=3',
+  ].join('\n'),
+});
+const funEvents = eventsFromGmailMessage(fun, 'America/Los_Angeles', {
+  mailbox: 'julia.hasty@gmail.com',
+});
+assert.equal(funEvents.length, 1);
+assert.match(funEvents[0].title, /Fuckup Nights/);
+assert.match(funEvents[0].title, /Right Questions/);
+assert.match(funEvents[0].url, /mailchi\.mp\/fuckupnights\//);
+assert.equal(funEvents[0].raw?.startFrom, 'email_received');
+assert.equal(funEvents[0].raw?.via, 'inbox_arrived');
+assertLocalYmd(funEvents[0].start, '2026-12-15');
 
 console.log('validate-gmail-events-parse: ok');
 console.log(

@@ -1,8 +1,9 @@
-import { detectMobileDevice, readViewMode, writeViewMode } from '../lib/view-mode.js';
+import { readViewMode, writeViewMode } from '../lib/view-mode.js';
 
 /**
- * Phone / desktop icons in the topbar. Changing mode reloads so the other
- * boot path never downloads unused panel chunks.
+ * One topbar icon for the other layout. Mobile shows the desktop icon;
+ * desktop shows the phone icon. Changing mode reloads so the other boot
+ * path never downloads unused panel chunks.
  * @param {HTMLElement | null} root
  */
 export function mountViewModeToggle(root) {
@@ -11,31 +12,8 @@ export function mountViewModeToggle(root) {
   root.classList.add('view-mode-toggle');
 
   const current = readViewMode();
-  const phoneUa = detectMobileDevice();
-
-  /**
-   * @param {'mobile' | 'desktop'} mode
-   * @param {string} label
-   * @param {string} svgHtml
-   */
-  function makeBtn(mode, label, svgHtml) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'view-mode-toggle__btn';
-    btn.classList.toggle('view-mode-toggle__btn--active', current === mode);
-    btn.setAttribute('aria-pressed', current === mode ? 'true' : 'false');
-    btn.setAttribute('aria-label', label);
-    btn.title = label;
-    btn.innerHTML = svgHtml;
-    btn.addEventListener('click', () => {
-      if (readViewMode() === mode) return;
-      // Desktop layout on a phone UA overloads cloud auth; keep phone on mobile.
-      if (phoneUa && mode === 'desktop') return;
-      writeViewMode(mode);
-      location.reload();
-    });
-    return btn;
-  }
+  const next = current === 'mobile' ? 'desktop' : 'mobile';
+  const label = next === 'desktop' ? 'View desktop' : 'View mobile';
 
   const phoneSvg =
     '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">' +
@@ -51,12 +29,15 @@ export function mountViewModeToggle(root) {
     '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M8 20.5h8M12 17v3.5"/>' +
     '</svg>';
 
-  if (phoneUa) {
-    root.append(makeBtn('mobile', 'Mobile view', phoneSvg));
-  } else {
-    root.append(
-      makeBtn('desktop', 'View desktop', desktopSvg),
-      makeBtn('mobile', 'View mobile', phoneSvg),
-    );
-  }
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'view-mode-toggle__btn';
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+  btn.innerHTML = next === 'desktop' ? desktopSvg : phoneSvg;
+  btn.addEventListener('click', () => {
+    writeViewMode(next);
+    location.reload();
+  });
+  root.append(btn);
 }

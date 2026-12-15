@@ -393,16 +393,126 @@ function eventRichnessScore(event) {
   return score;
 }
 
+/** Same-room listings within this many meters are one place. */
+const SAME_PLACE_METERS = 150;
+
+/**
+ * Placeholder pins ("secret location", "online") are not a real room.
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isPlaceholderLocation(value) {
+  const key = normalizeEventTitleKey(value);
+  if (!key) return false;
+  return /\b(ignore map|secret location|tba|tbd|to be announced|to be determined|online|virtual|zoom|google meet|various)\b/.test(key);
+}
+
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
+function physicalVenueKey(value) {
+  if (isPlaceholderLocation(value)) return '';
+  return normalizeEventTitleKey(value);
+}
+
+/**
+ * Local start minute. Missing clock times are not a slot.
+ * @param {unknown} start
+ * @param {string} timeZone
+ * @returns {string | null}
+ */
+function eventLocalMinuteKey(start, timeZone) {
+  const iso = toIsoOrNull(start);
+  if (!iso) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(iso));
+    const pick = (type) => parts.find((p) => p.type === type)?.value;
+    const y = pick('year');
+    const m = pick('month');
+    const d = pick('day');
+    let h = pick('hour');
+    const min = pick('minute');
+    if (!y || !m || !d || h == null || min == null) return null;
+    if (h === '24') h = '00';
+    return `${y}-${m}-${d}T${h.padStart(2, '0')}:${min.padStart(2, '0')}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {number} lat1
+ * @param {number} lon1
+ * @param {number} lat2
+ * @param {number} lon2
+ * @returns {number}
+ */
+function metersBetween(lat1, lon1, lat2, lon2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/**
+ * @param {object} event
+ * @returns {{ venueKey: string, lat: number | null, lon: number | null } | null}
+ */
+function eventPlaceIdentity(event) {
+  const via = String(event?.raw?.via || '');
+  if (via === 'subject_heuristic') return null;
+  const venueText = event?.venue || event?.location || '';
+  if (isPlaceholderLocation(venueText)) return null;
+  const venueKey = physicalVenueKey(venueText);
+  const lat = Number(event?.lat);
+  const lon = Number(event?.lon);
+  const coordsOk = Number.isFinite(lat)
+    && Number.isFinite(lon)
+    && Math.abs(lat) <= 90
+    && Math.abs(lon) <= 180
+    && !(lat === 0 && lon === 0);
+  if (!venueKey && !coordsOk) return null;
+  return {
+    venueKey,
+    lat: coordsOk ? lat : null,
+    lon: coordsOk ? lon : null,
+  };
+}
+
+/**
+ * @param {{ venueKey: string, lat: number | null, lon: number | null }} a
+ * @param {{ venueKey: string, lat: number | null, lon: number | null }} b
+ * @returns {boolean}
+ */
+function samePhysicalPlace(a, b) {
+  if (a.venueKey && b.venueKey && a.venueKey === b.venueKey) return true;
+  if (a.lat == null || b.lat == null || a.lon == null || b.lon == null) return false;
+  return metersBetween(a.lat, a.lon, b.lat, b.lon) <= SAME_PLACE_METERS;
+}
+
 /**
  * Keep one card per real-world event:
- * same listing title on the same local day, or the same canonical event URL
- * with that same title (decorations and tracking params ignored).
+ * same listing title on the same local day, the same canonical event URL
+ * with that same title, or the same start minute at the same place
+ * (an organizer posting one show on several platforms).
  * Prefer the higher ticket price, otherwise the richer listing.
- * Events that only share a venue stay separate. Missing title or start
+ * A shared venue at a different time stays listed. A placeholder pin
+ * ("secret location", "online") is not a place. Missing title or start
  * still pass through the day pass; a shared canonical URL can pair them.
  * @param {object[]} events
  * @param {{ timeZone?: string }} [opts]
- * @returns {{ events: object[], removed: number, removedSameDay: number, removedByUrl: number, removedSeries: number }}
+ * @returns {{ events: object[], removed: number, removedSameDay: number, removedByUrl: number, removedSameSlot: number, removedSeries: number }}
  */
 export function dedupeEventsByNameAndDate(events, opts = {}) {
   const list = Array.isArray(events) ? events : [];
@@ -495,16 +605,87 @@ export function dedupeEventsByNameAndDate(events, opts = {}) {
     return `${url}|${name}`;
   });
 
+  // One show posted on several platforms: same start minute, same room.
+  // Different titles stay one card. A later sitting at that room stays listed.
+  const sameSlot = collapseSameTimeAndPlace(byUrl.events, mergePreferred, timeZone);
+
   // Real Meetup/Luma group + weekday-stripped title → soonest occurrence only.
   // A shared venue is not a series: different nights at one room stay listed.
-  const series = collapseRecurringSeriesEvents(byUrl.events);
+  const series = collapseRecurringSeriesEvents(sameSlot.events);
   return {
     events: series.events,
-    removed: sameDay.removed + byUrl.removed + series.removed,
+    removed: sameDay.removed + byUrl.removed + sameSlot.removed + series.removed,
     removedSameDay: sameDay.removed,
     removedByUrl: byUrl.removed,
+    removedSameSlot: sameSlot.removed,
     removedSeries: series.removed,
   };
+}
+
+/**
+ * Collapse listings that start on the same local minute at the same place.
+ * @param {object[]} events
+ * @param {(prev: object, event: object) => object} mergePreferred
+ * @param {string} timeZone
+ * @returns {{ events: object[], removed: number }}
+ */
+function collapseSameTimeAndPlace(events, mergePreferred, timeZone) {
+  /** @type {object[]} */
+  const passthrough = [];
+  /** @type {Map<string, Array<{ event: object, place: { venueKey: string, lat: number | null, lon: number | null } }>>} */
+  const buckets = new Map();
+  for (const event of events) {
+    if (!event || typeof event !== 'object') continue;
+    const minute = eventLocalMinuteKey(/** @type {{ start?: unknown }} */ (event).start, timeZone);
+    const place = eventPlaceIdentity(event);
+    if (!minute || !place) {
+      passthrough.push(event);
+      continue;
+    }
+    const bucket = buckets.get(minute) || [];
+    bucket.push({ event, place });
+    buckets.set(minute, bucket);
+  }
+
+  let removed = 0;
+  /** @type {object[]} */
+  const kept = [];
+  for (const items of buckets.values()) {
+    const parent = items.map((_, index) => index);
+    const find = (index) => {
+      let i = index;
+      while (parent[i] !== i) {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+      }
+      return i;
+    };
+    for (let i = 0; i < items.length; i += 1) {
+      for (let j = i + 1; j < items.length; j += 1) {
+        if (!samePhysicalPlace(items[i].place, items[j].place)) continue;
+        const left = find(i);
+        const right = find(j);
+        if (left !== right) parent[right] = left;
+      }
+    }
+    /** @type {Map<number, object[]>} */
+    const groups = new Map();
+    for (let i = 0; i < items.length; i += 1) {
+      const root = find(i);
+      const group = groups.get(root) || [];
+      group.push(items[i].event);
+      groups.set(root, group);
+    }
+    for (const group of groups.values()) {
+      let winner = group[0];
+      for (let i = 1; i < group.length; i += 1) {
+        winner = mergePreferred(winner, group[i]);
+        removed += 1;
+      }
+      kept.push(winner);
+    }
+  }
+  return { events: [...kept, ...passthrough], removed };
 }
 
 /**

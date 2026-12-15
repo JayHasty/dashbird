@@ -97,7 +97,93 @@ const jazz = {
   city: 'Oakland',
 };
 const sharedRoom = dedupe([jazz, rock]);
-assert.equal(sharedRoom.events.length, 2, 'different events at the same venue');
+assert.equal(sharedRoom.events.length, 1, 'same time and place, different titles');
+assert.equal(sharedRoom.removedSameSlot, 1);
+assert.ok(
+  sharedRoom.events[0].duplicateIds.includes('rock')
+  || sharedRoom.events[0].duplicateIds.includes('jazz'),
+);
+
+const jazzLater = { ...jazz, id: 'jazz-late', start: laterThatNight };
+const differentTimes = dedupe([jazzLater, rock]);
+assert.equal(differentTimes.events.length, 2, 'same venue, different times');
+
+const otherRoom = {
+  id: 'rock-fox',
+  title: 'Rock Night Across Town',
+  start: day,
+  source: 'meetup',
+  url: 'https://meetup.com/rock-fox',
+  venue: 'Fox Theater',
+  city: 'Oakland',
+  lat: 37.81,
+  lon: -122.27,
+};
+const differentPlaces = dedupe([rock, otherRoom]);
+assert.equal(differentPlaces.events.length, 2, 'same time, different places');
+
+const mesaA = {
+  id: 'eb-hella',
+  title: 'HellaSecret Comedy & Cocktail Night',
+  start: day,
+  source: 'eventbrite',
+  url: 'https://www.eventbrite.com/e/hellasecret-1',
+  venue: 'Mesa Maguey',
+  city: 'Oakland',
+  lat: 37.82813,
+  lon: -122.25665,
+  description: 'Speakeasy comedy at the Oaxacan bar',
+  imageUrl: 'https://images.example/hella.jpg',
+};
+const mesaB = {
+  id: 'fc-mole',
+  title: 'Oakland Mezcal and Mole Comedy Night',
+  start: day,
+  source: 'eventbrite',
+  url: 'https://www.eventbrite.com/e/mezcal-mole',
+  venue: 'Mesa Maguey',
+  city: 'Oakland',
+  lat: 37.8282,
+  lon: -122.2567,
+};
+const mesaC = {
+  id: 'fb-town',
+  title: 'Town Biz Comedy Night',
+  start: day,
+  source: 'facebook',
+  url: 'https://www.facebook.com/events/town-biz',
+  venue: '4031 Broadway',
+  city: 'Oakland',
+  lat: 37.8284,
+  lon: -122.2565,
+};
+const oneShow = dedupe([mesaB, mesaC, mesaA]);
+assert.equal(oneShow.events.length, 1, 'one show posted on several platforms');
+assert.equal(oneShow.events[0].id, 'eb-hella');
+assert.equal(oneShow.removedSameSlot, 2);
+
+const secretA = {
+  id: 'secret-a',
+  title: 'Desi Comedy Night',
+  start: day,
+  source: 'eventbrite',
+  url: 'https://www.eventbrite.com/e/desi',
+  venue: 'Secret Location (IGNORE MAP)',
+  lat: 37.77637,
+  lon: -122.41829,
+};
+const secretB = {
+  id: 'secret-b',
+  title: 'Crazy Funny Asians',
+  start: day,
+  source: 'eventbrite',
+  url: 'https://www.eventbrite.com/e/asians',
+  venue: 'Secret Location (IGNORE MAP)',
+  lat: 37.77637,
+  lon: -122.41829,
+};
+const secrets = dedupe([secretA, secretB]);
+assert.equal(secrets.events.length, 2, 'placeholder pin is not a place');
 
 const jamMorning = {
   id: 'jam-am',

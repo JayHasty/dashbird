@@ -25,20 +25,18 @@ export function detectMobileDevice() {
 }
 
 /**
- * Phones always get the lean mobile shell (desktop boot on a phone stalls hard
- * on cloud: many parallel assets each paying forward_auth / basic-auth cost).
- * On non-phone UAs, an explicit icon pick wins; otherwise desktop.
+ * An explicit icon pick wins on every device. Phones default to the lean
+ * mobile shell until that pick; other devices default to desktop.
  * @returns {'mobile' | 'desktop'}
  */
 export function readViewMode() {
-  if (detectMobileDevice()) return 'mobile';
   try {
     const v = localStorage.getItem(VIEW_MODE_KEY);
     if (v === 'mobile' || v === 'desktop') return v;
   } catch {
     /* ignore */
   }
-  return 'desktop';
+  return detectMobileDevice() ? 'mobile' : 'desktop';
 }
 
 /**

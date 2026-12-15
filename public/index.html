@@ -70,18 +70,14 @@
           if (!phone && window.matchMedia) {
             phone = window.matchMedia('(max-width: 820px)').matches;
           }
-          /* Phones always use the lean mobile shell — a stuck dashbirdView=desktop
-             boot loads bookmarks/calendar and stalls hard on cloud auth. */
+          /* Explicit icon pick wins. Phones default to the lean mobile shell
+             until someone chooses desktop from the topbar icon. */
           var stored = null;
           try {
             stored = localStorage.getItem('dashbirdView');
           } catch (eView) {}
-          var view = phone ? 'mobile' : stored === 'mobile' || stored === 'desktop' ? stored : 'desktop';
-          if (phone && stored === 'desktop') {
-            try {
-              localStorage.setItem('dashbirdView', 'mobile');
-            } catch (eFix) {}
-          }
+          var view =
+            stored === 'mobile' || stored === 'desktop' ? stored : phone ? 'mobile' : 'desktop';
           if (view === 'mobile') {
             document.documentElement.classList.add('dashbird-view-mobile');
             var mobileModulePreloads = [

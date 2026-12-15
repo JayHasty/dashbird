@@ -42,6 +42,7 @@ existential
 exploratorium
 expo
 fail night
+fuckup nights
 fairyland
 festival
 flea
@@ -55,6 +56,7 @@ green drinks
 guild
 hack-a-thons
 hands on
+improv
 interactive
 jamie de wolf
 makerfare
@@ -86,6 +88,7 @@ science
 society
 soiled dove
 solstice
+speakeasy
 startup
 street fair
 sustainability
@@ -168,6 +171,7 @@ existential
 exploratorium
 expo
 fail night
+fuckup nights
 fairyland
 festival
 flea
@@ -176,6 +180,7 @@ gala
 good people
 green drinks
 guild
+improv
 interactive
 jamie de wolf
 makerfare
@@ -202,6 +207,7 @@ retreat
 ruckas
 soiled dove
 solstice
+speakeasy
 street fair
 sustainability
 the institute

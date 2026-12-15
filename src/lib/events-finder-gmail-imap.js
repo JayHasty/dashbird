@@ -5,6 +5,7 @@ import { ImapFlow } from 'imapflow';
 import PostalMime from 'postal-mime';
 import {
   eventsFromGmailMessage,
+  GMAIL_EVENTS_LOOKBACK_DAYS,
   gmailEventsQuery,
   normalizeGmailAddress,
 } from './events-finder-gmail.js';
@@ -149,7 +150,7 @@ export async function fetchGmailEventsViaImap(email, appPassword, env = process.
       uids = await client.search({ gmraw: query }, { uid: true });
     } catch {
       // Fallback if X-GM-RAW unavailable
-      const since = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000);
+      const since = new Date(Date.now() - GMAIL_EVENTS_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
       uids = await client.search({ since }, { uid: true });
     }
     if (!Array.isArray(uids)) uids = [];

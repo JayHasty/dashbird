@@ -106,7 +106,7 @@ function gmailCacheFingerprint(addresses, query, windowDays) {
     futureDays: windowDays?.futureDays ?? null,
     windowWeeks: windowDays?.windowWeeks ?? null,
     // Bump when intake URL resolve / page-enrich behavior changes.
-    enrich: 'link-follow-v4',
+    enrich: 'link-follow-v5',
   });
 }
 
@@ -188,6 +188,8 @@ export const GMAIL_EVENTS_SUBJECT_TERMS = [
   '"this saturday"',
   '"this sunday"',
   '"this coming"',
+  '"fuckup nights"',
+  'fuckup',
 ];
 
 /** from: hosts for DEFAULT_QUERY. */
@@ -229,23 +231,27 @@ export const GMAIL_EVENTS_BODY_TERMS = [
   '"wannaketchup.com"',
   '"withjoy.com"',
   '"fuckupnights.com"',
+  '"fuckup nights"',
 ];
 
 /**
  * @returns {string}
  */
+/** How far back intake searches each mailbox. Event mail older than this is left alone. */
+export const GMAIL_EVENTS_LOOKBACK_DAYS = 30;
+
 export function buildDefaultGmailEventsQuery() {
   const subject = GMAIL_EVENTS_SUBJECT_TERMS.join(' OR ');
   const from = GMAIL_EVENTS_FROM_HOSTS.join(' OR ');
   const body = GMAIL_EVENTS_BODY_TERMS.join(' OR ');
-  return `newer_than:60d (filename:ics OR subject:(${subject}) OR from:(${from}) OR ${body})${PRODUCER_GMAIL_QUERY_FRAGMENT}`;
+  return `newer_than:${GMAIL_EVENTS_LOOKBACK_DAYS}d (filename:ics OR subject:(${subject}) OR from:(${from}) OR ${body})${PRODUCER_GMAIL_QUERY_FRAGMENT}`;
 }
 
 const DEFAULT_QUERY = buildDefaultGmailEventsQuery();
 
 /** Subject/body cues that a mail is announcing a dated gathering (not only RSVP platforms). */
 const INVITEISH_RE =
-  /\b(invite|invitation|rsvp|you[''\u2019]re invited|you are invited|join us|meetup|event|events|party|parties|festival|festivals|gathering|gatherings|dates|recap|calendar|request for proposals|on sale|announcement|early bird|save the date|mark your calendar|add to calendar|tickets|pool part(?:y|ies)|potluck|potlucks|wedding|weddings)\b/i;
+  /\b(invite|invitation|rsvp|you[''\u2019]re invited|you are invited|join us|meetup|event|events|party|parties|festival|festivals|gathering|gatherings|dates|recap|calendar|request for proposals|on sale|announcement|early bird|save the date|mark your calendar|add to calendar|tickets|pool part(?:y|ies)|potluck|potlucks|wedding|weddings|fuckup nights)\b/i;
 
 /** Looser personal-invite wording (friends texting dates without platform jargon). */
 const PERSONAL_INVITEISH_RE =
@@ -738,6 +744,58 @@ export function isEventbriteEventUrl(href) {
 }
 
 /**
+ * Mailchimp account / click-track links. These are not the event.
+ * `fuckupnights.us8.list-manage.com/profile` used to outrank the campaign mirror.
+ * @param {string} href
+ * @returns {boolean}
+ */
+export function isEspAdminUrl(href) {
+  try {
+    const u = new URL(href);
+    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+    if (host === 'list-manage.com' || host.endsWith('.list-manage.com')) return true;
+    const path = `${u.pathname || ''}${u.search || ''}`;
+    if (/\/(?:unsubscribe|subscribe|profile|email-preferences|manage-preferences)(?:\/|$|\?)/i.test(path)) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Display name before the address, without a "| list" suffix.
+ * "Fuckup Nights | Failure stories <hola@fuckupnights.com>" → "Fuckup Nights".
+ * @param {string} from
+ * @returns {string}
+ */
+export function senderBrandName(from) {
+  const name = String(from || '')
+    .split('<')[0]
+    .replace(/\|.*$/, '')
+    .replace(/["']/g, '')
+    .trim();
+  if (!name || name.includes('@') || name.length > 80) return '';
+  return name;
+}
+
+/**
+ * Keep the sender's event name when the subject is a newsletter headline.
+ * @param {string} from
+ * @param {string} subject
+ * @returns {string}
+ */
+export function titleWithSenderBrand(from, subject) {
+  const brand = senderBrandName(from);
+  const cleaned = String(subject || '').replace(/^(re|fwd):\s*/i, '').trim();
+  if (!brand) return cleaned || String(subject || '');
+  if (!cleaned) return brand;
+  if (cleaned.toLowerCase().includes(brand.toLowerCase())) return cleaned;
+  return `${brand} — ${cleaned}`;
+}
+
+/**
  * Prefer deep event pages over ESP trackers / bare marketing hosts.
  * @param {string} href
  * @returns {number}
@@ -771,8 +829,8 @@ export function platformUrlScore(href) {
     if (host === 'take3presents.com' || host.endsWith('.take3presents.com')) {
       return path.length > 1 ? 85 : 70;
     }
-    if (host === 'mailchi.mp' && /\/(?:take3presents|bonobonetwork)\//i.test(path)) {
-      return 75;
+    if (host === 'mailchi.mp' && /\/(?:take3presents|bonobonetwork|fuckupnights)\//i.test(path)) {
+      return 80;
     }
     if (host === 'plra.io' || host.endsWith('.plra.io')) {
       return path.length > 1 ? 95 : 40;
@@ -793,7 +851,8 @@ export function platformUrlScore(href) {
       if (/^\/[a-z0-9][a-z0-9-]{1,80}(?:\/|$)/i.test(path)) return 95;
       return path.length > 1 ? 70 : 40;
     }
-    if (host.includes('fuckupnights')) {
+    if (isEspAdminUrl(href)) return 0;
+    if (host.includes('fuckupnights') && !host.includes('list-manage')) {
       if (/\/at-work|\/about|\/blog|\/stories/i.test(path)) return 5;
       if (/\/[a-z0-9-]+/i.test(path) && path.length > 1) return 85;
       return 40;
@@ -813,7 +872,7 @@ export function platformUrlScore(href) {
  * @returns {string}
  */
 export function pickBestPlatformUrl(urls, fallback = '') {
-  const list = (urls || []).filter(Boolean);
+  const list = (urls || []).filter((u) => u && !isEspAdminUrl(u));
   if (!list.length) return fallback;
   return [...list].sort((a, b) => platformUrlScore(b) - platformUrlScore(a))[0] || fallback;
 }
@@ -839,6 +898,7 @@ export function extractPlatformUrls(htmlOrText) {
       const host = new URL(finalUrl).hostname.replace(/^www\./, '').toLowerCase();
       const path = new URL(finalUrl).pathname || '/';
       if (host === 'track.secretparty.io') continue;
+      if (isEspAdminUrl(finalUrl)) continue;
       // Skip static assets mistaken for event pages (WithJoy font CSS, etc.).
       if (/\/assets\/|\/fonts\/|\.(?:woff2?|ttf|otf|eot|png|jpe?g|gif|svg|css|js)(?:$|\?)/i.test(path)) {
         continue;
@@ -1123,6 +1183,26 @@ function ymdFromParts(year, monthIndex, day) {
  * @param {string} [timeZone]
  * @returns {string | null}
  */
+/**
+ * Local noon on the day a message was received. Used when the mail is clearly
+ * an event announcement but has no recoverable event date, so it can sit on
+ * today's board and age out with the past window.
+ * @param {string} dateHdr
+ * @param {string} [timeZone]
+ * @returns {string | null}
+ */
+export function emailReceivedLocalNoonIso(dateHdr, timeZone = 'America/Los_Angeles') {
+  const ms = Date.parse(String(dateHdr || ''));
+  if (!Number.isFinite(ms)) return null;
+  const ymd = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(ms));
+  return ymdAtLocalNoonIso(ymd, timeZone);
+}
+
 export function ymdAtLocalNoonIso(ymd, timeZone = 'America/Los_Angeles') {
   const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return null;
@@ -1736,23 +1816,34 @@ export function eventsFromGmailMessage(message, defaultTz = 'America/Los_Angeles
         seriesDays.length > 0
           ? seriesDays
           : [{ ymd: null, hours: null, minutes: null, label: null }];
+      const receivedNoon = emailReceivedLocalNoonIso(dateHdr, defaultTz);
 
       for (let di = 0; di < dayRows.length; di += 1) {
         const day = dayRows[di];
         let rowStart = startOk;
+        /** @type {string | null} */
+        let startFrom = null;
         if (day.ymd) {
           rowStart =
             day.hours != null && day.minutes != null
               ? ymdAtLocalTimeIso(day.ymd, day.hours, day.minutes, defaultTz)
               : ymdAtLocalNoonIso(day.ymd, defaultTz);
+        } else if (!rowStart && receivedNoon && !personal) {
+          // Newsletter / brand mail with event content but no parseable date.
+          // Pin it to the day it arrived so the board shows it, then let the
+          // past window age it out.
+          rowStart = receivedNoon;
+          startFrom = 'email_received';
         }
         const multi = dayRows.length > 1 && day.ymd;
+        const brandedTitle =
+          startFrom === 'email_received' ? titleWithSenderBrand(from, cleanedSubject) : '';
         events.push({
           id: multi ? `${idPrefix}:series:${day.ymd}` : idPrefix,
           title:
             slugTitle && /^secret party$/i.test(cleanedSubject)
               ? slugTitle
-              : (named || cleanedSubject),
+              : (brandedTitle || named || cleanedSubject),
           start: rowStart,
           end: multi ? null : endOk,
           venue,
@@ -1769,7 +1860,10 @@ export function eventsFromGmailMessage(message, defaultTz = 'America/Los_Angeles
             mailbox: mailbox || null,
             via: multi
               ? 'recurring_series'
-              : (urlCandidates.length ? 'platform_link' : 'subject_heuristic'),
+              : (startFrom === 'email_received'
+                ? 'inbox_arrived'
+                : (urlCandidates.length ? 'platform_link' : 'subject_heuristic')),
+            startFrom,
             platform: platformSource,
             urls: urlCandidates,
             followUrls,
@@ -1942,7 +2036,9 @@ export async function enrichGmailEventsFromPublicPages(events, opts = {}) {
               || /^(just added!|new event|you're invited|you are invited)\b/i.test(subjectish)
               || /📅/.test(subjectish)
               || subjectish.length < 8
-            : Boolean(page.title) && !pageTitleGeneric;
+            // A page with no event date (Mailchimp profile, brand homepage)
+            // must not replace "Fuckup Nights — <subject>" with the brand alone.
+            : Boolean(page.start) && Boolean(pageTitleNorm) && !pageTitleGeneric;
 
         const canonicalUrl =
           source === 'eventbrite'

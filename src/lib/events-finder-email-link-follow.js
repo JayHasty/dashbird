@@ -13,10 +13,10 @@ import {
 } from './events-finder-email-platforms.js';
 
 const SKIP_HOST_RE =
-  /(?:^|\.)(?:google(?:apis)?|gstatic|facebook\.com|fbcdn\.net|instagram\.com|twitter\.com|x\.com|linkedin\.com|cdn\.|doubleclick|googletagmanager|fonts\.)/i;
+  /(?:^|\.)(?:google(?:apis)?|gstatic|facebook\.com|fbcdn\.net|instagram\.com|twitter\.com|x\.com|linkedin\.com|cdn\.|doubleclick|googletagmanager|fonts\.|list-manage\.com)/i;
 
 const SKIP_PATH_RE =
-  /unsubscribe|email-preferences|manage-preferences|view-in-browser|privacy|terms|favicon|\/assets\/|\/fonts\/|\.(?:png|jpe?g|gif|svg|webp|css|js|woff2?|ttf|otf|eot)(?:$|\?)/i;
+  /unsubscribe|email-preferences|manage-preferences|\/profile(?:\/|$|\?)|view-in-browser|privacy|terms|favicon|\/assets\/|\/fonts\/|\.(?:png|jpe?g|gif|svg|webp|css|js|woff2?|ttf|otf|eot)(?:$|\?)/i;
 
 const EVENTISH_PATH_RE =
   /\/(?:e\/|events?\/|invitation|rsvp|tickets?|schedule|wedding|party|meetup|register)/i;

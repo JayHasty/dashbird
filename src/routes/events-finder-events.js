@@ -85,6 +85,8 @@ let lastEventsFinderIngest = null;
 let lastEventsFinderIngestAt = 0;
 /** @type {ReturnType<typeof setInterval> | null} */
 let eventsFinderIngestTimer = null;
+/** Last quiet-hours Gmail-only sweep (full ingest stays paused 02:00–07:00). */
+let lastGmailQuietSweepAt = 0;
 
 /**
  * Filter + upsert one source batch into the catalog (yields before sync SQLite).
@@ -634,7 +636,15 @@ router.get('/', async (req, res) => {
       const gmailDateHeuristic =
         String(event?.source || '').toLowerCase() === 'gmail'
         && String(event?.raw?.via || '') === 'subject_heuristic';
-      const dateOnlyIntake = directIntake || gmailDateHeuristic;
+      // Event mail with no venue (brand newsletters). Show it on the day it
+      // arrived instead of dropping it for missing coordinates.
+      const gmailInboxArrival =
+        String(event?.raw?.startFrom || '') === 'email_received'
+        && !event?.city
+        && !event?.venue
+        && event?.lat == null
+        && event?.lon == null;
+      const dateOnlyIntake = directIntake || gmailDateHeuristic || gmailInboxArrival;
 
       if (!directIntake) {
         // Skipped events never enter the main feed — regardless of filter/taste changes.
@@ -992,8 +1002,46 @@ router.get('/', async (req, res) => {
 });
 
 /**
+ * Gmail-only intake during the hours when the heavier scrapers stay paused.
+ * Same cooldown as the full ingest (default 2h), so overnight event mail is
+ * not held until 07:00. At least one pass per quiet window when the process is up.
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+async function runQuietHoursGmailSweep(env = process.env) {
+  if (eventsFinderIngestInflight) return null;
+  const cooldownMs = eventsFinderIngestCooldownMs(env);
+  if (Date.now() - lastGmailQuietSweepAt < cooldownMs) return null;
+  lastGmailQuietSweepAt = Date.now();
+  const run = (async () => {
+    const criteria = await loadEventsFinderCriteria();
+    const timeZone =
+      String(env.WEATHER_TIME_ZONE || 'America/Los_Angeles').trim()
+      || 'America/Los_Angeles';
+    const skippedRecords = Array.isArray(criteria.skippedEvents)
+      ? criteria.skippedEvents
+      : [];
+    const skippedIndex = buildSkippedEventsIndex(skippedRecords, timeZone);
+    console.log('[events-finder] quiet-hours gmail sweep starting');
+    const gmail = await fetchGmailEventAnnouncements(env, { forceRefresh: true });
+    const r = await upsertLiveBatch(gmail?.events || [], criteria, timeZone, skippedIndex);
+    console.log(
+      `[events-finder] quiet-hours gmail sweep done upserted=${r.upserted} scanned=${gmail?.scanned ?? 0}`,
+    );
+    return { gmail, upserted: r.upserted, quietHoursGmail: true };
+  })();
+  eventsFinderIngestInflight = run;
+  try {
+    return await run;
+  } finally {
+    if (eventsFinderIngestInflight === run) eventsFinderIngestInflight = null;
+  }
+}
+
+/**
  * Periodic non-Facebook ingest (Gmail, Meetup, Luma, public pages, …).
- * Default every 2 hours; paused 02:00–07:00 local. Facebook Apify is daily 4am separately.
+ * Default every 2 hours. Meetup / Luma / public pages pause 02:00–07:00 local.
+ * Gmail keeps the same cadence through those hours so event mail is not held
+ * until morning. Facebook Apify is daily 4am separately.
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function startEventsFinderIngestScheduler(env = process.env) {
@@ -1004,12 +1052,19 @@ export function startEventsFinderIngestScheduler(env = process.env) {
   const tz = eventsFinderScheduleTz(env);
   const hours = Math.round(cooldownMs / (60 * 60 * 1000) * 10) / 10;
   console.log(
-    `[events-finder] ingest schedule: every ${hours}h, quiet ${String(quiet.startHour).padStart(2, '0')}:00–${String(quiet.endHour).padStart(2, '0')}:00 ${tz}`,
+    `[events-finder] ingest schedule: every ${hours}h, scrapers quiet ${String(quiet.startHour).padStart(2, '0')}:00–${String(quiet.endHour).padStart(2, '0')}:00 ${tz} (Gmail still scans)`,
   );
 
   const tick = async () => {
     if (eventsFinderIngestInflight) return;
-    if (isEventsFinderIngestQuietHours(env)) return;
+    if (isEventsFinderIngestQuietHours(env)) {
+      try {
+        await runQuietHoursGmailSweep(env);
+      } catch (e) {
+        console.warn('[events-finder] quiet-hours gmail sweep failed:', e?.message || e);
+      }
+      return;
+    }
     if (
       lastEventsFinderIngest
       && Date.now() - lastEventsFinderIngestAt < eventsFinderIngestCooldownMs(env)
