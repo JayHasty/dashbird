@@ -7,7 +7,8 @@
  * Routes that spend Anthropic credits (one model run + up to a few web searches per video):
  *   POST /library/share, POST /api/video-library/items, POST /api/video-library/items/:id/recheck
  * They are bounded by VIDEO_LIBRARY_DAILY_LIMIT and are idempotent per TikTok post.
- * Routes that change stored data: the three above, POST …/decision, DELETE …/items/:id.
+ * Routes that change stored data: the three above, POST …/decision, DELETE …/items/:id,
+ * POST /projects, POST …/projects, DELETE …/projects/:projectId.
  */
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -15,10 +16,14 @@ import express, { Router } from 'express';
 import { acceptSharedLink, requeueItem, videoLibraryStatus } from '../lib/video-library-pipeline.js';
 import {
   VIDEO_LIBRARY_COVERS_DIR,
+  addItemProject,
+  createProject,
   deleteItem,
   getItem,
   listItems,
+  listProjects,
   listTopics,
+  removeItemProject,
   updateItem,
 } from '../lib/video-library-store.js';
 
@@ -49,6 +54,20 @@ router.get('/topics', (_req, res) => {
   res.json({ topics: listTopics() });
 });
 
+router.get('/projects', (_req, res) => {
+  res.json({ projects: listProjects() });
+});
+
+/** Create a project. The same name returns the project that already exists. */
+router.post('/projects', (req, res) => {
+  const project = createProject(req.body?.name);
+  if (!project) {
+    res.status(400).json({ error: 'bad_name' });
+    return;
+  }
+  res.status(project.created ? 201 : 200).json({ project: { id: project.id, name: project.name } });
+});
+
 router.get('/items', (req, res) => {
   const group = String(req.query.status || 'kept');
   const statuses = LIST_GROUPS[/** @type {keyof typeof LIST_GROUPS} */ (group)];
@@ -59,6 +78,7 @@ router.get('/items', (req, res) => {
   const result = listItems({
     statuses,
     topic: String(req.query.topic || ''),
+    projectId: Number(req.query.project) || 0,
     q: String(req.query.q || '').slice(0, 200),
     limit: Number(req.query.limit) || 60,
     offset: Number(req.query.offset) || 0,
@@ -88,7 +108,46 @@ router.post('/items', (req, res) => {
     res.status(400).json({ error: result.error });
     return;
   }
-  res.status(result.existing ? 200 : 201).json({ item: result.item, existing: result.existing });
+  const projectId = parseId(req.body?.projectId);
+  if (projectId) addItemProject(result.item.id, projectId);
+  const item = projectId ? getItem(result.item.id) : result.item;
+  res.status(result.existing ? 200 : 201).json({ item, existing: result.existing });
+});
+
+/** Put a video in a project. Pass projectId, or name to create the project and file it. */
+router.post('/items/:id/projects', (req, res) => {
+  const id = parseId(req.params.id);
+  const item = id ? getItem(id) : null;
+  if (!id || !item) {
+    res.status(404).json({ error: 'not_found' });
+    return;
+  }
+  let projectId = parseId(req.body?.projectId);
+  if (!projectId && req.body?.name != null) {
+    const project = createProject(req.body.name);
+    if (!project) {
+      res.status(400).json({ error: 'bad_name' });
+      return;
+    }
+    projectId = project.id;
+  }
+  if (!projectId || !addItemProject(id, projectId)) {
+    res.status(400).json({ error: 'bad_project' });
+    return;
+  }
+  res.json({ item: getItem(id) });
+});
+
+router.delete('/items/:id/projects/:projectId', (req, res) => {
+  const id = parseId(req.params.id);
+  const projectId = parseId(req.params.projectId);
+  const item = id ? getItem(id) : null;
+  if (!id || !projectId || !item) {
+    res.status(404).json({ error: 'not_found' });
+    return;
+  }
+  removeItemProject(id, projectId);
+  res.json({ item: getItem(id) });
 });
 
 /** Jay overrules the model either way. */

@@ -153,6 +153,17 @@ export function openVideoLibraryDb(env = process.env) {
       PRIMARY KEY (item_id, topic)
     );
     CREATE INDEX IF NOT EXISTS idx_item_topics_topic ON item_topics(topic);
+    CREATE TABLE IF NOT EXISTS projects (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS item_projects (
+      item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      PRIMARY KEY (item_id, project_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_item_projects_project ON item_projects(project_id);
     CREATE TABLE IF NOT EXISTS judge_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       item_id INTEGER,
@@ -257,6 +268,7 @@ function toPublic(db, row, opts = {}) {
     decidedBy: row.decided_by,
     userNote: row.user_note,
     topics: topicsFor(db, Number(row.id)),
+    projects: projectsFor(db, Number(row.id)),
     descriptionSnippet: String(row.description || '').slice(0, 220),
   };
   for (const [col, key] of Object.entries(JSON_COLUMNS)) {
@@ -360,11 +372,102 @@ export function setItemTopics(id, topics) {
 }
 
 /**
+ * Project name as typed, with control characters and extra spaces removed.
+ * Returns '' when nothing usable is left.
+ * @param {unknown} raw
+ */
+export function normalizeProjectName(raw) {
+  return String(raw ?? '')
+    .replace(/[\u0000-\u001f<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 48)
+    .trim();
+}
+
+/**
+ * @param {DatabaseSync} db
+ * @param {number} itemId
+ * @returns {{ id: number, name: string }[]}
+ */
+function projectsFor(db, itemId) {
+  return db
+    .prepare(
+      `SELECT p.id AS id, p.name AS name FROM projects p
+       JOIN item_projects ip ON ip.project_id = p.id
+       WHERE ip.item_id = ?
+       ORDER BY p.name COLLATE NOCASE`,
+    )
+    .all(itemId)
+    .map((r) => ({ id: Number(r.id), name: String(r.name) }));
+}
+
+/**
+ * Create a project, or return the existing one when the name already exists.
+ * @param {unknown} rawName
+ * @returns {{ id: number, name: string, created: boolean } | null}
+ */
+export function createProject(rawName) {
+  const name = normalizeProjectName(rawName);
+  if (!name) return null;
+  const db = openVideoLibraryDb();
+  const existing = db.prepare('SELECT id, name FROM projects WHERE name = ? COLLATE NOCASE').get(name);
+  if (existing) return { id: Number(existing.id), name: String(existing.name), created: false };
+  const info = db.prepare('INSERT INTO projects (name, created_at) VALUES (?, ?)').run(name, nowIso());
+  return { id: Number(info.lastInsertRowid), name, created: true };
+}
+
+/**
+ * @param {number} itemId
+ * @param {number} projectId
+ */
+export function addItemProject(itemId, projectId) {
+  const db = openVideoLibraryDb();
+  const item = db.prepare('SELECT id FROM items WHERE id = ?').get(itemId);
+  const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId);
+  if (!item || !project) return false;
+  db.prepare('INSERT OR IGNORE INTO item_projects (item_id, project_id) VALUES (?, ?)').run(itemId, projectId);
+  return true;
+}
+
+/**
+ * @param {number} itemId
+ * @param {number} projectId
+ */
+export function removeItemProject(itemId, projectId) {
+  const db = openVideoLibraryDb();
+  return (
+    Number(db.prepare('DELETE FROM item_projects WHERE item_id = ? AND project_id = ?').run(itemId, projectId).changes) >
+    0
+  );
+}
+
+/**
+ * Projects, with how many kept videos are in each.
+ * @returns {{ id: number, name: string, count: number }[]}
+ */
+export function listProjects() {
+  const db = openVideoLibraryDb();
+  return db
+    .prepare(
+      `SELECT p.id AS id, p.name AS name, COUNT(i.id) AS n
+       FROM projects p
+       LEFT JOIN item_projects ip ON ip.project_id = p.id
+       LEFT JOIN items i ON i.id = ip.item_id AND i.status = 'kept'
+       GROUP BY p.id
+       ORDER BY p.name COLLATE NOCASE`,
+    )
+    .all()
+    .map((r) => ({ id: Number(r.id), name: String(r.name), count: Number(r.n) }));
+}
+
+/**
  * @param {number} id
  */
 export function deleteItem(id) {
   const db = openVideoLibraryDb();
   db.prepare('DELETE FROM item_topics WHERE item_id = ?').run(id);
+  db.prepare('DELETE FROM item_projects WHERE item_id = ?').run(id);
   return Number(db.prepare('DELETE FROM items WHERE id = ?').run(id).changes) > 0;
 }
 
@@ -433,7 +536,7 @@ const SEARCH_COLUMNS = [
 ];
 
 /**
- * @param {{ statuses: string[], topic?: string, q?: string, limit?: number, offset?: number }} query
+ * @param {{ statuses: string[], topic?: string, projectId?: number, q?: string, limit?: number, offset?: number }} query
  */
 export function listItems(query) {
   const db = openVideoLibraryDb();
@@ -450,6 +553,12 @@ export function listItems(query) {
     params.push(topic);
   }
 
+  const projectId = Number(query.projectId);
+  if (Number.isInteger(projectId) && projectId > 0) {
+    where.push('EXISTS (SELECT 1 FROM item_projects ip WHERE ip.item_id = i.id AND ip.project_id = ?)');
+    params.push(projectId);
+  }
+
   // Every word must appear somewhere on the card, in the video's own text, or in a topic name.
   const words = String(query.q || '')
     .toLowerCase()
@@ -461,6 +570,9 @@ export function listItems(query) {
     const pat = likePattern(word);
     const ors = SEARCH_COLUMNS.map((c) => `${c} LIKE ? ESCAPE '\\'`);
     ors.push(`EXISTS (SELECT 1 FROM item_topics t WHERE t.item_id = i.id AND t.topic LIKE ? ESCAPE '\\')`);
+    ors.push(
+      `EXISTS (SELECT 1 FROM item_projects ip JOIN projects p ON p.id = ip.project_id WHERE ip.item_id = i.id AND p.name LIKE ? ESCAPE '\\')`,
+    );
     where.push(`(${ors.join(' OR ')})`);
     for (let k = 0; k < ors.length; k += 1) params.push(pat);
   }

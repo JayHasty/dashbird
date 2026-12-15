@@ -20,6 +20,9 @@ const state = {
   q: '',
   /** @type {{ topic: string, count: number }[]} */
   topics: [],
+  /** @type {{ id: number, name: string, count: number }[]} */
+  projects: [],
+  projectId: 0,
   /** @type {any} */
   status: null,
   /** @type {any[]} */
@@ -194,6 +197,67 @@ function checksBlock(item) {
 }
 
 /**
+ * Projects this video is in, plus a way to file it in another one.
+ * @param {any} item
+ */
+function projectRow(item) {
+  const mine = new Set((item.projects || []).map((/** @type {{ id: number }} */ p) => p.id));
+  const row = el('div', { class: 'card__projects' });
+  for (const p of item.projects || []) {
+    row.append(
+      el('span', { class: 'card__project' }, [
+        el('button', {
+          class: 'card__project-name',
+          type: 'button',
+          text: p.name,
+          onclick: () => chooseProject(p.id),
+        }),
+        el('button', {
+          class: 'card__project-x',
+          type: 'button',
+          text: '×',
+          'aria-label': `Remove from ${p.name}`,
+          onclick: () => unassignProject(item, p.id),
+        }),
+      ]),
+    );
+  }
+
+  const menu = el('div', { class: 'project-menu' });
+  for (const p of state.projects) {
+    if (mine.has(p.id)) continue;
+    menu.append(
+      el('button', {
+        class: 'project-menu__item',
+        type: 'button',
+        text: p.name,
+        onclick: () => assignProject(item, { projectId: p.id }),
+      }),
+    );
+  }
+  const input = el('input', {
+    class: 'project-new__input',
+    type: 'text',
+    maxlength: '48',
+    placeholder: 'New project',
+    'aria-label': 'New project name',
+  });
+  const form = el('form', { class: 'project-menu__new' }, [
+    input,
+    el('button', { class: 'btn btn--primary', type: 'submit', text: 'Create' }),
+  ]);
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const name = input.value.trim();
+    if (!name) return;
+    void assignProject(item, { name });
+  });
+  menu.append(form);
+  row.append(el('details', { class: 'project-add' }, [el('summary', { text: 'Add to project' }), menu]));
+  return row;
+}
+
+/**
  * @param {any} item
  * @param {'kept' | 'rejected'} view
  */
@@ -282,6 +346,8 @@ function card(item, view) {
   const checks = checksBlock(item);
   if (checks) body.append(checks);
 
+  body.append(projectRow(item));
+
   const actions = el('div', { class: 'card__actions' });
   const buttons = el('div', { class: 'card__buttons' });
   actions.append(safeLink(item.url, 'Open on TikTok', 'card__open'));
@@ -325,6 +391,48 @@ function renderTabs() {
   $('count-rejected').textContent = c ? String(c.rejected) : '';
 }
 
+function renderProjects() {
+  const box = $('projects');
+  const active = document.activeElement;
+  const typing = active instanceof HTMLInputElement && box.contains(active);
+  const draft = typing ? active.value : '';
+  box.replaceChildren();
+  for (const p of state.projects) {
+    box.append(
+      el(
+        'button',
+        {
+          class: 'chip',
+          type: 'button',
+          'aria-pressed': String(p.id === state.projectId),
+          onclick: () => chooseProject(p.id === state.projectId ? 0 : p.id),
+        },
+        [p.name, el('span', { class: 'chip__count', text: String(p.count) })],
+      ),
+    );
+  }
+  const input = el('input', {
+    class: 'project-new__input',
+    type: 'text',
+    maxlength: '48',
+    placeholder: 'New project',
+    'aria-label': 'New project name',
+  });
+  const form = el('form', { class: 'project-new' }, [
+    input,
+    el('button', { class: 'btn btn--quiet', type: 'submit', text: 'Create' }),
+  ]);
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    void createNamedProject(input);
+  });
+  box.append(form);
+  if (typing) {
+    input.value = draft;
+    input.focus();
+  }
+}
+
 function renderTopics() {
   const box = $('topics');
   box.replaceChildren();
@@ -349,11 +457,22 @@ function renderTopics() {
 function renderKept() {
   const heading = $('kept-heading');
   heading.replaceChildren();
-  heading.hidden = !(state.topic || state.q.trim());
-  if (state.topic) {
+  const project = state.projects.find((p) => p.id === state.projectId);
+  heading.hidden = !(project || state.topic || state.q.trim());
+  if (project || state.topic) {
+    const label = [project?.name, state.topic].filter(Boolean).join(' · ');
     heading.append(
-      el('span', null, [el('strong', { text: state.topic }), ` · ${plural(state.keptTotal, 'video', 'videos')}`]),
-      el('button', { class: 'linkish', type: 'button', text: 'All topics', onclick: () => chooseTopic('') }),
+      el('span', null, [el('strong', { text: label }), ` · ${plural(state.keptTotal, 'video', 'videos')}`]),
+      el('button', {
+        class: 'linkish',
+        type: 'button',
+        text: 'Show all',
+        onclick: () => {
+          state.projectId = 0;
+          renderProjects();
+          chooseTopic('');
+        },
+      }),
     );
   } else if (state.q.trim()) {
     heading.append(
@@ -364,13 +483,15 @@ function renderKept() {
   const list = $('kept-list');
   list.replaceChildren();
   if (!state.kept.length) {
-    const filtered = Boolean(state.topic || state.q.trim());
+    const filtered = Boolean(state.topic || state.q.trim() || state.projectId);
     list.append(
       el('p', {
         class: 'empty',
-        text: filtered
-          ? 'Nothing in the library matches that.'
-          : 'Nothing here yet. Share a TikTok to Library from your phone, or paste a link above.',
+        text: state.projectId && !state.topic && !state.q.trim()
+          ? 'Nothing in this project yet.'
+          : filtered
+            ? 'Nothing in the library matches that.'
+            : 'Nothing here yet. Share a TikTok to Library from your phone, or paste a link above.',
       }),
     );
     return;
@@ -528,12 +649,19 @@ async function loadTopics() {
   renderTopics();
 }
 
+async function loadProjects() {
+  state.projects = (await api('/projects')).projects || [];
+  if (state.projectId && !state.projects.some((p) => p.id === state.projectId)) state.projectId = 0;
+  renderProjects();
+}
+
 /**
  * @param {boolean} [more]
  */
 async function loadKept(more = false) {
   const params = new URLSearchParams({ status: 'kept', limit: String(PAGE_SIZE) });
   if (state.topic) params.set('topic', state.topic);
+  if (state.projectId) params.set('project', String(state.projectId));
   if (state.q.trim()) params.set('q', state.q.trim());
   if (more) params.set('offset', String(state.kept.length));
   const data = await api(`/items?${params}`);
@@ -574,7 +702,8 @@ async function loadWatched() {
 }
 
 async function refreshAll() {
-  await Promise.all([loadStatus(), loadTopics(), loadKept(), loadRejected(), loadPending(), loadWatched()]);
+  await Promise.all([loadStatus(), loadTopics(), loadProjects(), loadPending(), loadWatched()]);
+  await Promise.all([loadKept(), loadRejected()]);
   schedulePoll();
 }
 
@@ -592,7 +721,10 @@ function schedulePoll() {
     try {
       const changed = await loadPending();
       await loadWatched();
-      if (changed) await Promise.all([loadStatus(), loadTopics(), loadKept(), loadRejected()]);
+      if (changed) {
+        await Promise.all([loadStatus(), loadTopics(), loadProjects()]);
+        await Promise.all([loadKept(), loadRejected()]);
+      }
     } catch {
       // transient — try again on the next tick
     }
@@ -605,6 +737,69 @@ function schedulePoll() {
 /**
  * @param {string} topic
  */
+/**
+ * @param {number} id
+ */
+function chooseProject(id) {
+  state.projectId = id;
+  if (state.tab !== 'kept') {
+    state.tab = 'kept';
+    renderTabs();
+  }
+  renderProjects();
+  void loadKept();
+  if (id) $('kept-heading').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+/**
+ * @param {HTMLInputElement} input
+ */
+async function createNamedProject(input) {
+  const name = input.value.trim();
+  if (!name) return;
+  try {
+    const data = await api('/projects', { method: 'POST', body: { name } });
+    input.value = '';
+    state.projectId = data.project.id;
+    if (state.tab !== 'kept') {
+      state.tab = 'kept';
+      renderTabs();
+    }
+  } catch {
+    window.alert("Couldn't create that project. Try again.");
+    return;
+  }
+  await refreshAll();
+}
+
+/**
+ * @param {any} item
+ * @param {{ projectId?: number, name?: string }} body
+ */
+async function assignProject(item, body) {
+  try {
+    await api(`/items/${item.id}/projects`, { method: 'POST', body });
+  } catch {
+    window.alert("That didn't save. Try again.");
+    return;
+  }
+  await refreshAll();
+}
+
+/**
+ * @param {any} item
+ * @param {number} projectId
+ */
+async function unassignProject(item, projectId) {
+  try {
+    await api(`/items/${item.id}/projects/${projectId}`, { method: 'DELETE' });
+  } catch {
+    window.alert("That didn't save. Try again.");
+    return;
+  }
+  await refreshAll();
+}
+
 function chooseTopic(topic) {
   state.topic = topic;
   state.q = '';
@@ -680,7 +875,10 @@ async function onAdd(/** @type {Event} */ ev) {
   if (!url) return;
   setAddMessage('');
   try {
-    const data = await api('/items', { method: 'POST', body: { url } });
+    const data = await api('/items', {
+      method: 'POST',
+      body: state.projectId ? { url, projectId: state.projectId } : { url },
+    });
     input.value = '';
     state.watchId = data.item.id;
     await refreshAll();

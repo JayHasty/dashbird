@@ -10,19 +10,19 @@
   "theme_color": "#0a1018",
   "icons": [
     {
-      "src": "https://raw.githubusercontent.com/heyhastyjay/dashbird/main/public/library/icon-192.png",
+      "src": "/library/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "https://raw.githubusercontent.com/heyhastyjay/dashbird/main/public/library/icon-512.png",
+      "src": "/library/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "https://raw.githubusercontent.com/heyhastyjay/dashbird/main/public/library/icon-maskable-512.png",
+      "src": "/library/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
