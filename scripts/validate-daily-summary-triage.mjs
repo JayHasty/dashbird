@@ -178,6 +178,35 @@ assert.equal(heuristicParsed.items.length, 3);
 assert.equal(heuristicParsed.items[0].sourceRefs[0].mailbox, 'intake@example.com');
 assert.match(String(heuristicParsed.summaryText), /without an LLM/i);
 
+const transfer = heuristicTriageMessage({
+  subject: 'Your transfer request is processing',
+  from: 'PayPal <service@paypal.com>',
+  text: "Your transfer request is processing /** * SupremeLL Fonts */ @font-face { font-family: SupremeLL }",
+});
+assert.equal(transfer.category, 'noise');
+assert.equal(messageShouldEnterDigest(transfer), false);
+
+const addedEmail = heuristicTriageMessage({
+  subject: 'You&#x27;ve added a new email address to your PayPal account',
+  from: 'PayPal <service@paypal.com>',
+  text: 'You&#x27;ve added a new email address to your PayPal account.',
+});
+assert.equal(addedEmail.category, 'noise');
+assert.equal(messageShouldEnterDigest(addedEmail), false);
+
+const cssDetail = heuristicSynthParsed(
+  [{
+    id: '9',
+    mailbox: 'julia@example.com',
+    subject: 'Flight delayed: AS1794 to San Jose',
+    from: 'Alaska <alaska@example.com>',
+    text: 'Flight delayed: AS1794. .links-black a { color: #1a1a1a !important; text-decoration: none !important; } Your flight to San Jose is delayed.',
+  }],
+  new Map(),
+);
+assert.match(cssDetail.items[0].detail, /delayed/i);
+assert.doesNotMatch(cssDetail.items[0].detail, /font-family|!important|\{/);
+
 console.log('validate-daily-summary-triage: ok');
 console.log(
   `  kept=${classified.kept.map((m) => m.subject).join(' | ')}`,

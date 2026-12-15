@@ -40,6 +40,10 @@ data/meetup-events-cache.json
 data/multiverse-events-cache.json
 data/dorkbotsf-events-cache.json
 data/coolstuff-events-cache.json
+data/first-thursdays-events-cache.json
+data/boxshop-events-cache.json
+data/jamie-dewolf-events-cache.json
+data/funcheap-events-cache.json
 data/webpage-listings-events-cache.json
 data/events-finder-notable.json
 data/events-finder-series-watches.json
@@ -88,6 +92,9 @@ data/dev-requests.db
 data/dev-requests.db-wal
 data/dev-requests.db-shm
 public/data/telegram-events/
+public/data/signal-events/
+data/signal-cli/
+data/signal-groups.json
 # Local Vikunja SQLite + uploads + bootstrap credentials
 data/vikunja/
 # Runtime data (downloaded fliers, learned prefs, device state, debug traces)
@@ -124,6 +131,8 @@ data/task-list-order.json
 data/now.json
 data/now-goals.json
 data/now-signals.json
+data/now-importance.md
+data/now-values.json
 data/tg-sync-payload.json
 data/events-finder-email-platforms.json
 data/events-finder-producer-mail-seen.json

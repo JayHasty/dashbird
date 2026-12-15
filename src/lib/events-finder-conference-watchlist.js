@@ -1,5 +1,5 @@
 /**
- * Research + 2-month heads-up cards for user-added big conferences / festivals.
+ * Research + 3-week heads-up cards for user-added big conferences / festivals.
  */
 import { searchWeb, normalizeEventPageUrl } from './events-finder-event-url.js';
 import {
@@ -14,6 +14,7 @@ import {
 } from './events-finder-conference-watchlist-store.js';
 import { assertPublicHttpUrl } from './public-http-url.js';
 import { braveApiEnabled, braveApiWebSearch, braveApiImageSearch } from './brave-search-api.js';
+import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
 import {
   looksLikePasswordGate,
   cookieJarForPasswordSite,
@@ -30,15 +31,16 @@ const BROWSER_UA =
 const BROWSER_UA_FALLBACK =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
-/** ~2 months before the event. */
-export const CONFERENCE_HEADS_UP_MS = 60 * 24 * 60 * 60 * 1000;
+/** 3 weeks before a larger event (out of the Bay, a conference, multi-day, or a trip). */
+export const CONFERENCE_HEADS_UP_DAYS = 21;
+export const CONFERENCE_HEADS_UP_MS = CONFERENCE_HEADS_UP_DAYS * 24 * 60 * 60 * 1000;
 const RESEARCH_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 const RETRY_MS = 24 * 60 * 60 * 1000;
 
 const TEXT_FALLBACK_MODELS = [
+  'openrouter/free',
   'google/gemma-4-31b-it:free',
-  'openai/gpt-oss-20b:free',
-  'openai/gpt-4o-mini',
+  'nvidia/nemotron-3.5-lightning:free',
 ];
 
 const EXTRACT_SYSTEM = `You extract structured facts about a big conference or festival from web page text.
@@ -94,7 +96,7 @@ export function normalizeConferenceWatchlist(raw) {
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(s);
-    if (out.length >= 30) break;
+    if (out.length >= 60) break;
   }
   out.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
   return out;
@@ -1944,16 +1946,7 @@ function extractJsonObject(text) {
  * @param {{ correction?: { field?: string, message?: string } | null, fieldWires?: Record<string, { hint?: string, expectedValue?: string | null }> | null }} [opts]
  */
 async function extractWithOpenRouter(query, pages, env = process.env, opts = {}) {
-  const key = String(env.OPENROUTER_API_KEY || '').trim();
-  if (!key || !pages.length) return null;
-
-  const model = String(
-    env.EVENTS_FINDER_CONFERENCE_MODEL
-      || env.OPENROUTER_FREE_TEXT_MODEL
-      || env.OPENROUTER_MODEL
-      || 'openai/gpt-4o-mini',
-  ).trim();
-  const models = [model, ...TEXT_FALLBACK_MODELS.filter((m) => m !== model)];
+  if (!anthropicApiKey(env) || !pages.length) return null;
 
   /** @type {Record<string, unknown>} */
   const payload = {
@@ -1986,39 +1979,17 @@ async function extractWithOpenRouter(query, pages, env = process.env, opts = {})
     ? `${EXTRACT_SYSTEM}\n\nIMPORTANT: The user provided a correction in userCorrection — apply it. Locate the right figure/date on the pages so future scrapes can find it the same way.`
     : EXTRACT_SYSTEM;
 
-  for (const m of models) {
-    let r;
-    try {
-      r = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': env.OPENROUTER_HTTP_REFERER || 'http://localhost',
-          'X-Title': env.OPENROUTER_X_TITLE || 'dashbird-events-conference',
-        },
-        body: JSON.stringify({
-          model: m,
-          temperature: 0.2,
-          max_tokens: 900,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: JSON.stringify(payload) },
-          ],
-        }),
-        signal: AbortSignal.timeout(45_000),
-      });
-    } catch {
-      continue;
-    }
-    if (!r.ok) continue;
-    const j = await r.json().catch(() => null);
-    const content = j?.choices?.[0]?.message?.content;
-    const parsed = extractJsonObject(typeof content === 'string' ? content : '');
-    if (parsed && typeof parsed === 'object') return parsed;
-  }
-  return null;
+  const chat = await anthropicChat(
+    env,
+    [
+      { role: 'system', content: system },
+      { role: 'user', content: JSON.stringify(payload) },
+    ],
+    { maxTokens: 900, temperature: 0.2, timeoutMs: 45_000 },
+  );
+  if (!chat.ok) return null;
+  const parsed = extractJsonObject(chat.content);
+  return parsed && typeof parsed === 'object' ? parsed : null;
 }
 
 /**
@@ -2095,6 +2066,32 @@ function extractHeuristic(query, pages) {
   }
 
   return out;
+}
+
+/**
+ * Look up an announced edition for `lookupYear`. Returns a future start only.
+ * @param {string} query
+ * @param {number} lookupYear
+ * @param {NodeJS.ProcessEnv} env
+ * @param {number} nowMs
+ * @returns {Promise<{ start: string, end: string | null } | null>}
+ */
+async function lookupAnnouncedEdition(query, lookupYear, env, nowMs) {
+  const nextHits = await searchConferenceHits(`${query} ${lookupYear} dates`, env);
+  /** @type {Array<{ url: string, title: string, text: string }>} */
+  const nextPages = [];
+  for (const h of nextHits.slice(0, 4)) {
+    const text = await fetchPageText(h.url);
+    if (text.length > 120) nextPages.push({ url: h.url, title: h.title || query, text });
+    if (nextPages.length >= 3) break;
+  }
+  const nextParsed = nextPages.length
+    ? (await extractWithOpenRouter(`${query} ${lookupYear}`, nextPages, env))
+      || extractHeuristic(`${query} ${lookupYear}`, nextPages)
+    : null;
+  const ns = normalizeYmd(nextParsed?.eventStart);
+  if (!ns || parseYmd(ns) == null || parseYmd(ns) < nowMs) return null;
+  return { start: ns, end: normalizeYmd(nextParsed?.eventEnd) };
 }
 
 /** First non-empty value from a list of candidates. */
@@ -2370,47 +2367,48 @@ export async function researchConferenceQuery(query, env = process.env, opts = {
     }
 
     // Resolve the NEXT edition's dates. If the best dates we found are already in
-    // the past, first try a targeted next-year lookup; if that turns up nothing,
-    // estimate the next edition as exactly one year after the previous one.
+    // the past, look up the coming year; if that turns up nothing, estimate one
+    // year forward. An existing estimate is searched again for that year so a
+    // newly posted date replaces the guess.
     const nowMs = Date.now();
     let finalStart = eventStart || existing.eventStart || null;
     let finalEnd = eventEnd || existing.eventEnd || null;
+    const scrapedFuture =
+      Boolean(eventStart) && parseYmd(eventStart) != null && parseYmd(eventStart) >= nowMs;
     let nextEditionEstimated = false;
     if (finalStart && parseYmd(finalStart) != null && parseYmd(finalStart) < nowMs) {
       const pastYear = Number(finalStart.slice(0, 4));
       const lookupYear = Math.max(pastYear + 1, new Date().getFullYear());
-      let nextStart = null;
-      let nextEnd = null;
+      let found = null;
       try {
-        const nextHits = await searchConferenceHits(`${q} ${lookupYear} dates`, env);
-        /** @type {Array<{ url: string, title: string, text: string }>} */
-        const nextPages = [];
-        for (const h of nextHits.slice(0, 4)) {
-          const text = await fetchPageText(h.url);
-          if (text.length > 120) nextPages.push({ url: h.url, title: h.title || q, text });
-          if (nextPages.length >= 3) break;
-        }
-        const nextParsed = nextPages.length
-          ? (await extractWithOpenRouter(`${q} ${lookupYear}`, nextPages, env))
-            || extractHeuristic(`${q} ${lookupYear}`, nextPages)
-          : null;
-        const ns = normalizeYmd(nextParsed?.eventStart);
-        if (ns && parseYmd(ns) != null && parseYmd(ns) >= nowMs) {
-          nextStart = ns;
-          nextEnd = normalizeYmd(nextParsed?.eventEnd);
-        }
+        found = await lookupAnnouncedEdition(q, lookupYear, env, nowMs);
       } catch {
-        /* fall through to estimate */
+        found = null;
       }
-      if (nextStart) {
-        finalStart = nextStart;
-        finalEnd = nextEnd || null;
+      if (found) {
+        finalStart = found.start;
+        finalEnd = found.end || null;
       } else {
         // No announced next edition → assume one year (or more) after the last.
         const add = yearsUntilFuture(finalStart, nowMs) || 1;
         finalStart = addYearsToYmd(finalStart, add) || finalStart;
         finalEnd = finalEnd ? addYearsToYmd(finalEnd, add) : null;
         nextEditionEstimated = true;
+      }
+    } else if (!scrapedFuture && existing.nextEditionEstimated === true && finalStart) {
+      nextEditionEstimated = true;
+      const lookupYear = Number(String(finalStart).slice(0, 4));
+      if (Number.isFinite(lookupYear)) {
+        try {
+          const found = await lookupAnnouncedEdition(q, lookupYear, env, nowMs);
+          if (found) {
+            finalStart = found.start;
+            finalEnd = found.end || finalEnd;
+            nextEditionEstimated = false;
+          }
+        } catch {
+          /* keep the estimate and check again on the next pass */
+        }
       }
     }
 

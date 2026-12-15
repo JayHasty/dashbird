@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Link Signal</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      font: 16px/1.45 system-ui, sans-serif;
+      background: #12141a;
+      color: #f2f4f8;
+    }
+    main {
+      max-width: 34rem;
+      margin: 0 auto;
+      padding: 1.5rem 1.1rem 3rem;
+    }
+    h1 { font-size: 1.35rem; margin: 0 0 0.4rem; }
+    p { margin: 0.4rem 0; color: #c5cad6; }
+    ol { margin: 0.6rem 0 1rem; padding-left: 1.2rem; color: #e7ebf3; }
+    button, .groups button {
+      font: inherit;
+      background: #efe7d2;
+      color: #1b160c;
+      border: 0;
+      border-radius: 999px;
+      padding: 0.55rem 1rem;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.55; cursor: default; }
+    #qr {
+      display: block;
+      width: min(100%, 280px);
+      height: auto;
+      margin: 0.8rem 0;
+      background: white;
+      border-radius: 12px;
+      padding: 12px;
+    }
+    #qr[hidden] { display: none; }
+    .status { min-height: 1.4rem; font-weight: 600; }
+    label {
+      display: flex;
+      gap: 0.6rem;
+      align-items: flex-start;
+      padding: 0.45rem 0;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .error { color: #ffb4a8; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Link your Signal account</h1>
+    <p>Dashbird joins as a linked device and copies event posts from the groups you check. It does not send messages.</p>
+    <ol>
+      <li>On your phone: Signal → Settings → Linked devices → Link new device.</li>
+      <li>Click the button, then scan the code. It lasts about a minute.</li>
+      <li>Check the group that posts events and save.</li>
+    </ol>
+    <p class="status" id="status">Checking the Signal service…</p>
+    <button type="button" id="show" hidden>Show QR code</button>
+    <img id="qr" alt="Signal device link QR code" hidden>
+    <p id="countdown"></p>
+    <form id="groups" hidden>
+      <h2>Groups</h2>
+      <p><input id="filter" type="search" placeholder="Filter by name" autocomplete="off" style="width:100%;box-sizing:border-box;padding:0.45rem 0.6rem;border-radius:8px;border:0;font:inherit"></p>
+      <div id="group-list"></div>
+      <p><button type="submit">Save groups</button></p>
+      <p id="saved"></p>
+    </form>
+  </main>
+  <script>
+    const statusEl = document.getElementById('status');
+    const showBtn = document.getElementById('show');
+    const qr = document.getElementById('qr');
+    const countdownEl = document.getElementById('countdown');
+    const groupsForm = document.getElementById('groups');
+    const groupList = document.getElementById('group-list');
+    const savedEl = document.getElementById('saved');
+    let countdownTimer = 0;
+    let linked = false;
+
+    function setStatus(text, isError) {
+      statusEl.textContent = text;
+      statusEl.className = isError ? 'status error' : 'status';
+    }
+
+    const filterInput = document.getElementById('filter');
+    /** Checks the user has made that the 4s refresh must not wipe. */
+    const localChoice = new Map();
+
+    function applyFilter() {
+      const q = filterInput.value.trim().toLowerCase();
+      for (const label of groupList.querySelectorAll('label')) {
+        const name = label.textContent.toLowerCase();
+        label.hidden = Boolean(q) && !name.includes(q);
+      }
+    }
+    filterInput.addEventListener('input', applyFilter);
+
+    function renderGroups(groups) {
+      const boxes = [...groupList.querySelectorAll('input[name=group]')];
+      const sameList = boxes.length === groups.length && groups.every((group, i) => boxes[i].value === group.id);
+      if (sameList) {
+        for (const group of groups) {
+          const box = boxes.find((item) => item.value === group.id);
+          if (!box || localChoice.has(group.id)) continue;
+          box.checked = Boolean(group.selected);
+        }
+        const picked = groups.filter((group) => group.selected).map((group) => group.name);
+        if (picked.length) setStatus(`Watching ${picked.join(' and ')}.`);
+        return;
+      }
+      const previous = filterInput.value;
+      groupList.replaceChildren();
+      for (const group of groups) {
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.name = 'group';
+        box.value = group.id;
+        box.checked = localChoice.has(group.id) ? localChoice.get(group.id) : Boolean(group.selected);
+        box.addEventListener('change', () => localChoice.set(box.value, box.checked));
+        label.append(box, document.createTextNode(group.name || 'Untitled group'));
+        groupList.append(label);
+      }
+      filterInput.value = previous;
+      applyFilter();
+      groupsForm.hidden = groups.length === 0;
+      if (!groups.length && linked) {
+        setStatus('Linked. Open Signal on your phone once so the groups show up, then refresh this page.');
+      }
+    }
+
+    async function refresh() {
+      const r = await fetch('/api/events-finder/signal/status', { cache: 'no-store' });
+      const body = await r.json();
+      if (!body.cliReachable) {
+        setStatus(body.error || 'Signal service is not up yet. Wait a moment and refresh.', true);
+        showBtn.hidden = true;
+        return;
+      }
+      linked = Boolean(body.linked);
+      if (linked) {
+        showBtn.hidden = true;
+        qr.hidden = true;
+        countdownEl.textContent = '';
+        setStatus(body.accountHint ? `Linked (${body.accountHint}). Pick the event group.` : 'Linked. Pick the event group.');
+        renderGroups(body.groups || []);
+        return;
+      }
+      groupsForm.hidden = true;
+      showBtn.hidden = false;
+      if (!qr.src) setStatus('Not linked yet. When the phone is on the scanner, show the code.');
+    }
+
+    showBtn.addEventListener('click', () => {
+      showBtn.disabled = true;
+      qr.hidden = false;
+      qr.src = `/api/events-finder/signal/qr.png?t=${Date.now()}`;
+      setStatus('Scan this with Signal. The code expires in about a minute.');
+      let left = 60;
+      countdownEl.textContent = `${left}s left`;
+      window.clearInterval(countdownTimer);
+      countdownTimer = window.setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          window.clearInterval(countdownTimer);
+          countdownEl.textContent = 'Code expired.';
+          showBtn.disabled = false;
+          showBtn.textContent = 'Show a new code';
+          qr.removeAttribute('src');
+          qr.hidden = true;
+          return;
+        }
+        countdownEl.textContent = `${left}s left`;
+      }, 1000);
+    });
+
+    qr.addEventListener('load', () => {
+      showBtn.disabled = false;
+    });
+    qr.addEventListener('error', () => {
+      setStatus('Could not create a QR code. The Signal service may still be starting.', true);
+      showBtn.disabled = false;
+    });
+
+    groupsForm.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const groupIds = [...groupsForm.querySelectorAll('input[name=group]:checked')].map((box) => box.value);
+      const r = await fetch('/api/events-finder/signal/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ groupIds }),
+      });
+      const body = await r.json().catch(() => ({}));
+      if (body.ok) localChoice.clear();
+      savedEl.textContent = body.ok
+        ? `Saved ${body.groupIds.length} group${body.groupIds.length === 1 ? '' : 's'}. New event posts will show up on the events list.`
+        : 'Save failed.';
+    });
+
+    refresh().catch((e) => setStatus(String(e.message || e), true));
+    window.setInterval(() => {
+      refresh().catch(() => {});
+    }, 4000);
+  </script>
+</body>
+</html>

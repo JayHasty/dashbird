@@ -24,6 +24,10 @@ import { fetchMeetupPinnedEvents } from '../lib/events-finder-meetup.js';
 import { fetchMultiverseSchoolEvents } from '../lib/events-finder-multiverse.js';
 import { fetchDorkbotsfEvents } from '../lib/events-finder-dorkbotsf.js';
 import { fetchCoolstuffEvents } from '../lib/events-finder-coolstuff.js';
+import { fetchBoxShopEvents } from '../lib/events-finder-box-shop.js';
+import { fetchFunCheapEvents } from '../lib/events-finder-fun-cheap.js';
+import { loadJamieDeWolfEvents } from '../lib/events-finder-jamie-dewolf.js';
+import { fetchFirstThursdayEvents } from '../lib/events-finder-first-thursdays.js';
 import { fetchWebpageListingEvents } from '../lib/events-finder-webpage-listings.js';
 import { withEventPrice } from '../lib/events-finder-price.js';
 import { fetchPublicPageEvents } from '../lib/events-finder-public-pages.js';
@@ -69,6 +73,7 @@ import {
   scheduleConferenceWatchlistResearch,
 } from '../lib/events-finder-conference-watchlist.js';
 import { isTelegramIntakeEvent } from '../lib/events-finder-telegram.js';
+import { isSignalIntakeEvent } from '../lib/events-finder-signal-message.js';
 
 const router = Router();
 
@@ -134,6 +139,10 @@ function scheduleEventsFinderIngest(opts) {
         multiverse: { ok: true, events: [], fromCache: true },
         dorkbotsf: { ok: true, events: [], fromCache: true },
         coolstuff: { ok: true, events: [], fromCache: true },
+        boxshop: { ok: true, events: [], fromCache: true },
+        funcheap: { ok: true, events: [], fromCache: true },
+        jamieDeWolf: { ok: true, events: [], fromCache: true },
+        firstThursdays: { ok: true, events: [], fromCache: true },
         webpageListings: { ok: true, events: [], fromCache: true },
         luma: { ok: true, events: [], fromCache: true },
         gcalIcs: { ok: true, events: [], fromCache: true },
@@ -263,6 +272,42 @@ function scheduleEventsFinderIngest(opts) {
         })),
       ),
       take(
+        'boxshop',
+        fetchBoxShopEvents(process.env, { forceRefresh: force }).catch((e) => ({
+          ok: false,
+          events: [],
+          fromCache: false,
+          error: String(e?.message || e),
+        })),
+      ),
+      take(
+        'funcheap',
+        fetchFunCheapEvents(process.env, { forceRefresh: force }).catch((e) => ({
+          ok: false,
+          events: [],
+          fromCache: false,
+          error: String(e?.message || e),
+        })),
+      ),
+      take(
+        'jamieDeWolf',
+        loadJamieDeWolfEvents(process.env, { forceRefresh: force }).catch((e) => ({
+          ok: false,
+          events: [],
+          fromCache: false,
+          error: String(e?.message || e),
+        })),
+      ),
+      take(
+        'firstThursdays',
+        fetchFirstThursdayEvents(process.env, { forceRefresh: force }).catch((e) => ({
+          ok: false,
+          events: [],
+          fromCache: false,
+          error: String(e?.message || e),
+        })),
+      ),
+      take(
         'webpageListings',
         fetchWebpageListingEvents(process.env, { forceRefresh: force }).catch((e) => ({
           ok: false,
@@ -327,6 +372,10 @@ function scheduleEventsFinderIngest(opts) {
       multiverse: sources.multiverse || { ok: false, events: [] },
       dorkbotsf: sources.dorkbotsf || { ok: false, events: [] },
       coolstuff: sources.coolstuff || { ok: false, events: [] },
+      boxshop: sources.boxshop || { ok: false, events: [] },
+      funcheap: sources.funcheap || { ok: false, events: [] },
+      jamieDeWolf: sources.jamieDeWolf || { ok: false, events: [] },
+      firstThursdays: sources.firstThursdays || { ok: false, events: [] },
       webpageListings: sources.webpageListings || { ok: false, events: [] },
       luma: sources.luma || { ok: false, events: [] },
       gcalIcs: sources.gcalIcs || { ok: false, events: [] },
@@ -490,6 +539,30 @@ router.get('/', async (req, res) => {
       fromCache: true,
       stale: ingestPending,
     };
+    const boxshop = ingest?.boxshop || {
+      ok: true,
+      events: [],
+      fromCache: true,
+      stale: ingestPending,
+    };
+    const funcheap = ingest?.funcheap || {
+      ok: true,
+      events: [],
+      fromCache: true,
+      stale: ingestPending,
+    };
+    const jamieDeWolf = ingest?.jamieDeWolf || {
+      ok: true,
+      events: [],
+      fromCache: true,
+      stale: ingestPending,
+    };
+    const firstThursdays = ingest?.firstThursdays || {
+      ok: true,
+      events: [],
+      fromCache: true,
+      stale: ingestPending,
+    };
     const webpageListings = ingest?.webpageListings || {
       ok: true,
       events: [],
@@ -556,12 +629,14 @@ router.get('/', async (req, res) => {
     for (const event of deduped) {
       const eventId = String(event?.id || '').trim();
       const telegramIntake = isTelegramIntakeEvent(event);
+      const signalIntake = isSignalIntakeEvent(event);
+      const directIntake = telegramIntake || signalIntake;
       const gmailDateHeuristic =
         String(event?.source || '').toLowerCase() === 'gmail'
         && String(event?.raw?.via || '') === 'subject_heuristic';
-      const dateOnlyIntake = telegramIntake || gmailDateHeuristic;
+      const dateOnlyIntake = directIntake || gmailDateHeuristic;
 
-      if (!telegramIntake) {
+      if (!directIntake) {
         // Skipped events never enter the main feed — regardless of filter/taste changes.
         const skipMatch = findSkippedEventMatch(event, skippedIndex);
         if (skipMatch) {
@@ -596,8 +671,8 @@ router.get('/', async (req, res) => {
         ? eventPassesFeedFilters(event, telegramDateFilters, home, { timeZone })
         : eventPassesFeedFilters(event, filtersBase, home, { timeZone });
       if (!gate.ok) continue;
-      const taste = telegramIntake
-        ? { ok: true, score: 1, matchedLookFor: ['telegram'] }
+      const taste = directIntake
+        ? { ok: true, score: 1, matchedLookFor: [signalIntake ? 'signal' : 'telegram'] }
         : scoreEventTaste(event, criteria);
       if (!taste.ok) {
         tasteSkipped += 1;
@@ -618,6 +693,7 @@ router.get('/', async (req, res) => {
             skipped: false,
             skippedAt: null,
             telegramIntake,
+            signalIntake,
           }),
         );
       }
@@ -804,6 +880,45 @@ router.get('/', async (req, res) => {
           cachedAt: coolstuff.cachedAt || null,
           pageUrl: coolstuff.pageUrl || null,
           count: Array.isArray(coolstuff.events) ? coolstuff.events.length : 0,
+        },
+        boxshop: {
+          ok: boxshop.ok === true,
+          error: boxshop.error || null,
+          fromCache: boxshop.fromCache === true,
+          stale: boxshop.stale === true,
+          cachedAt: boxshop.cachedAt || null,
+          pageUrl: boxshop.pageUrl || null,
+          via: boxshop.via || null,
+          count: Array.isArray(boxshop.events) ? boxshop.events.length : 0,
+        },
+        funcheap: {
+          ok: funcheap.ok === true,
+          error: funcheap.error || null,
+          fromCache: funcheap.fromCache === true,
+          stale: funcheap.stale === true,
+          cachedAt: funcheap.cachedAt || null,
+          pageUrl: funcheap.pageUrl || null,
+          pagesOk: funcheap.pagesOk ?? 0,
+          pagesFailed: funcheap.pagesFailed ?? 0,
+          count: Array.isArray(funcheap.events) ? funcheap.events.length : 0,
+        },
+        jamieDeWolf: {
+          ok: jamieDeWolf.ok === true,
+          error: jamieDeWolf.error || null,
+          fromCache: jamieDeWolf.fromCache === true,
+          stale: jamieDeWolf.stale === true,
+          cachedAt: jamieDeWolf.cachedAt || null,
+          pageUrl: jamieDeWolf.pageUrl || null,
+          count: Array.isArray(jamieDeWolf.events) ? jamieDeWolf.events.length : 0,
+        },
+        firstThursdays: {
+          ok: firstThursdays.ok === true,
+          error: firstThursdays.error || null,
+          fromCache: firstThursdays.fromCache === true,
+          stale: firstThursdays.stale === true,
+          cachedAt: firstThursdays.cachedAt || null,
+          pageUrl: firstThursdays.pageUrl || null,
+          count: Array.isArray(firstThursdays.events) ? firstThursdays.events.length : 0,
         },
         webpageListings: {
           ok: webpageListings.ok === true,

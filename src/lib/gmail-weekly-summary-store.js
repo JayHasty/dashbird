@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { guideExcludeReason } from './gmail-daily-summary-guide-match.js';
 import { loadGmailDailySummaryGuide } from './gmail-daily-summary-guide-store.js';
+import { presentEmailText } from './email-plain-text.js';
 
 const PKG_ROOT = path.join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 
@@ -570,6 +571,8 @@ function normalizeItem(raw) {
   const createdAt = asIsoOrNull(raw.createdAt) || new Date().toISOString();
   const updatedAt = asIsoOrNull(raw.updatedAt) || createdAt;
   const company = String(raw.company || '').trim().slice(0, 80);
+  const titleClean = presentEmailText(title, 200) || title;
+  const detail = presentEmailText(raw.detail, 400);
   const fingerprint =
     String(raw.fingerprint || '').trim()
     || itemFingerprint({ title, company, sources });
@@ -578,9 +581,9 @@ function normalizeItem(raw) {
   const priority = String(raw.priority || '').toLowerCase() === 'extreme' ? 'extreme' : null;
   return {
     id: String(raw.id || '').trim() || randomUUID(),
-    title,
+    title: titleClean,
     company,
-    detail: String(raw.detail || '').trim().slice(0, 400),
+    detail,
     deadline: asIsoOrNull(raw.deadline),
     deadlineSource,
     needsReply: Boolean(raw.needsReply),

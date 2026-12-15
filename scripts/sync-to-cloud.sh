@@ -50,6 +50,8 @@ RSYNC_CODE=(rsync -avz --delete
   --exclude 'public/data/last-backup.txt'
   --exclude 'public/data/phone-lan-url.txt'
   --exclude /deploy/jayhasty-site/
+  --exclude .deploy-secrets
+  --exclude .cursor
 )
 
 echo "[dashbird] Syncing repo code to ${HOST}:${REMOTE_DIR}/"

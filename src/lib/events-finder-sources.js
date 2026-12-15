@@ -145,17 +145,74 @@ const HOST_STRATEGIES = {
     missingEvents:
       'Past archive meetups (homepage only surfaces the next one). Related tours listed only under archives.',
   },
+  'theruckusrevival.com': {
+    host: 'theruckusrevival.com',
+    strategy: 'official_api',
+    strategyLabel: 'Eventbrite organizer list',
+    strategyDetail:
+      'Jamie DeWolf’s Oakland variety show, The Ruckus Revival (Ruckus and Rumpus). Polls the public Eventbrite destination list for organizer 68396526553. The Squarespace upcoming-shows page is often empty. Cached on disk.',
+    outputHint: 'Upcoming Ruckus shows: title, start, venue, Eventbrite URL.',
+    devStatus: 'Wired — Eventbrite organizer API',
+    devStatusKind: 'wired',
+    missingEvents:
+      'Shows that never appear on that organizer list. Tixr-only ticket moves are not polled.',
+  },
+  'sfmcd.org': {
+    host: 'sfmcd.org',
+    strategy: 'public_pages',
+    strategyLabel: 'Museum of Craft and Design calendar',
+    strategyDetail:
+      'Free First Thursdays at the Museum of Craft and Design (2569 3rd St, San Francisco), noon–5pm on the first Thursday. Ignores article publish dates and a stale JSON-LD occurrence. Cached on disk.',
+    outputHint: 'Next Free First Thursday: title, start, end, museum address.',
+    devStatus: 'Wired — public calendar',
+    devStatusKind: 'wired',
+    missingEvents: 'Other MCD programs that are not Free First Thursdays.',
+  },
+  'oaklandartmurmur.org': {
+    host: 'oaklandartmurmur.org',
+    strategy: 'public_pages',
+    strategyLabel: 'Art Murmur First Friday',
+    strategyDetail:
+      'Oakland Art Murmur gallery walk, published as First Friday, not First Thursday. Galleries stay open on the first Friday even when the Telegraph street festival is cancelled. Cached on disk.',
+    outputHint: 'Next Open First Friday: title, start, Oakland.',
+    devStatus: 'Wired — public page',
+    devStatusKind: 'wired',
+    missingEvents: 'Gallery hours that are not the monthly First Friday.',
+  },
+  'oaklandfirstfridays.org': {
+    host: 'oaklandfirstfridays.org',
+    strategy: 'public_pages',
+    strategyLabel: 'Telegraph street festival',
+    strategyDetail:
+      'Oakland First Fridays street festival on Telegraph Avenue. When the site says the next date is TBD, no dated event is added.',
+    outputHint: 'Dated street festival only when the site names a day.',
+    devStatus: 'Wired — public page',
+    devStatusKind: 'wired',
+    missingEvents: 'Cancelled or TBD months. Gallery walks that Art Murmur still holds.',
+  },
+  'boxshopsf.org': {
+    host: 'boxshopsf.org',
+    strategy: 'public_pages',
+    strategyLabel: 'Squarespace events calendar',
+    strategyDetail:
+      'Fetches https://boxshopsf.org/events?format=json for The Box Shop (951 Hudson Ave, San Francisco). Ignores Squarespace’s blank-address Manhattan map pin and keeps the published SF address. Cached on disk.',
+    outputHint: 'Box Shop calendar: title, start, end, Hudson Ave address, ticket URL when present.',
+    devStatus: 'Wired — Squarespace JSON',
+    devStatusKind: 'wired',
+    missingEvents:
+      'Shows that never appear on /events. Complementary Luma (luma.com/boxshop) and Facebook (facebook.com/boxshopsf) are not fetched by this source.',
+  },
   'coolstuff.ju.mp': {
     host: 'coolstuff.ju.mp',
     strategy: 'public_pages',
     strategyLabel: 'Cool Happenings list (HTML)',
     strategyDetail:
-      'Fetches https://coolstuff.ju.mp/ — Richie Rhombus’s curated under-$30/free Bay Area arts list. Parses outbound event links + nearby dates. Cached on disk.',
-    outputHint: 'Listed happenings: title, optional date/city, outbound URL.',
-    devStatus: 'Wired — public HTML',
+      'Every 3 hours the dashboard process fetches https://coolstuff.ju.mp/, opens each outbound link, and copies the posting’s title, time, place, and image onto the event card. Cached on disk.',
+    outputHint: 'Followed postings: title, start, venue, image, ticket URL.',
+    devStatus: 'Wired — list + destination pages, every 3h',
     devStatusKind: 'wired',
     missingEvents:
-      'Items without outbound links. Events only on other lists not linked from Cool Happenings.',
+      'Items without outbound links. Login-walled destinations that do not publish a public image or date.',
   },
   'artisansasylum.com': {
     host: 'artisansasylum.com',
@@ -203,6 +260,18 @@ const HOST_STRATEGIES = {
     devStatusKind: 'wired',
     missingEvents:
       'Mail that never reaches this inbox (platform notifications still on another address). Non-event mail filtered out by the intake query. Platforms that do not email invites.',
+  },
+  'signal.org': {
+    host: 'signal.org',
+    strategy: 'official_api',
+    strategyLabel: 'Signal linked device',
+    strategyDetail:
+      'Dashbird links as a secondary Signal device (QR on /signal-link.html). New posts in the groups you check are parsed into event cards. No messages are sent.',
+    outputHint: 'Event posts from the selected Signal groups.',
+    devStatus: 'Wired — QR link + group picker',
+    devStatusKind: 'wired',
+    missingEvents:
+      'Groups you have not checked. Posts with no date, link, or flyer. Messages from before the device was linked.',
   },
   't.me': {
     host: 't.me',
@@ -367,6 +436,19 @@ export async function loadEventsFinderSources() {
   if (!gmailExpanded) {
     const strat = strategyForHost('mail.google.com');
     sources.push(...expandGmailIntakeSources({}, 'https://mail.google.com/', strat));
+  }
+
+  if (!sources.some((s) => s.host === 'signal.org')) {
+    const strat = strategyForHost('signal.org');
+    sources.push({
+      id: sourceId('Signal', 'signal.org'),
+      label: 'Signal',
+      url: '/signal-link.html',
+      icon: '/assets/tile-signal.svg',
+      ...strat,
+      host: 'signal.org',
+      gmailEmail: null,
+    });
   }
 
   // Always surface Telegram intake (env-gated at probe/poll time).

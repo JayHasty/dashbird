@@ -2,14 +2,15 @@
  * Generate short "why this matters in the world" blurbs for Local News cards (OpenRouter).
  */
 import { loadLocalNewsRelevance, upsertLocalNewsRelevance } from './local-news-relevance-store.js';
+import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
 
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 const BATCH_SIZE = 6;
 const MAX_PER_TICK = 12;
 const TEXT_FALLBACK_MODELS = [
+  'openrouter/free',
   'google/gemma-4-31b-it:free',
-  'openai/gpt-oss-20b:free',
-  'openai/gpt-4o-mini',
+  'nvidia/nemotron-3.5-lightning:free',
 ];
 
 const SYSTEM = `You summarize news articles for a personal feed.
@@ -35,7 +36,7 @@ let tickInFlight = false;
  */
 export function localNewsRelevanceEnabled(env = process.env) {
   return String(env.LOCAL_NEWS_RELEVANCE ?? '1').trim() !== '0'
-    && Boolean(String(env.OPENROUTER_API_KEY || '').trim());
+    && Boolean(anthropicApiKey(env));
 }
 
 /**
@@ -85,67 +86,37 @@ function compactArticle(article) {
  * @param {NodeJS.ProcessEnv} [env]
  */
 async function generateRelevanceBatch(articles, env = process.env) {
-  const key = String(env.OPENROUTER_API_KEY || '').trim();
-  if (!key) return { ok: false, error: 'openrouter_not_configured' };
+  if (!anthropicApiKey(env)) return { ok: false, error: 'anthropic_not_configured' };
 
   const payload = articles.map(compactArticle).filter((a) => a.id && a.title);
   if (!payload.length) return { ok: true, rows: {} };
 
-  const models = [textModel(env), ...TEXT_FALLBACK_MODELS.filter((m) => m !== textModel(env))];
-  let lastError = 'openrouter_failed';
-
-  for (const model of models) {
-    let r;
-    try {
-      r = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': env.OPENROUTER_HTTP_REFERER || 'http://localhost',
-          'X-Title': env.OPENROUTER_X_TITLE || 'dashbird-local-news',
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.3,
-          max_tokens: 1400,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: SYSTEM },
-            { role: 'user', content: JSON.stringify({ articles: payload }) },
-          ],
-        }),
-        signal: AbortSignal.timeout(45_000),
-      });
-    } catch (e) {
-      lastError = String(e?.message || e || 'openrouter_unreachable');
-      continue;
-    }
-    if (!r.ok) {
-      lastError = `openrouter_http_${r.status}`;
-      if (r.status === 401 || r.status === 403) break;
-      continue;
-    }
-    const j = await r.json().catch(() => ({}));
-    const parsed = extractJsonObject(j?.choices?.[0]?.message?.content);
-    const items = Array.isArray(parsed?.items) ? parsed.items : [];
-    /** @type {Record<string, { relevance: string, importance?: number }>} */
-    const rows = {};
-    const want = new Set(payload.map((a) => a.id));
-    for (const item of items) {
-      const id = String(item?.id || '').trim();
-      const relevance = String(item?.relevance || '').trim().slice(0, 700);
-      const importanceRaw = Number(item?.importance);
-      const importance = Number.isFinite(importanceRaw)
-        ? Math.min(10, Math.max(1, Math.round(importanceRaw)))
-        : 0;
-      if (!id || !relevance || !want.has(id)) continue;
-      rows[id] = { relevance, ...(importance ? { importance } : {}) };
-    }
-    if (Object.keys(rows).length) return { ok: true, rows };
-    lastError = 'parse_failed';
+  const chat = await anthropicChat(
+    env,
+    [
+      { role: 'system', content: SYSTEM },
+      { role: 'user', content: JSON.stringify({ articles: payload }) },
+    ],
+    { maxTokens: 1400, temperature: 0.3, timeoutMs: 45_000 },
+  );
+  if (!chat.ok) return { ok: false, error: chat.error };
+  const parsed = extractJsonObject(chat.content);
+  const items = Array.isArray(parsed?.items) ? parsed.items : [];
+  /** @type {Record<string, { relevance: string, importance?: number }>} */
+  const rows = {};
+  const want = new Set(payload.map((a) => a.id));
+  for (const item of items) {
+    const id = String(item?.id || '').trim();
+    const relevance = String(item?.relevance || '').trim().slice(0, 700);
+    const importanceRaw = Number(item?.importance);
+    const importance = Number.isFinite(importanceRaw)
+      ? Math.min(10, Math.max(1, Math.round(importanceRaw)))
+      : 0;
+    if (!id || !relevance || !want.has(id)) continue;
+    rows[id] = { relevance, ...(importance ? { importance } : {}) };
   }
-  return { ok: false, error: lastError };
+  if (Object.keys(rows).length) return { ok: true, rows };
+  return { ok: false, error: 'parse_failed' };
 }
 
 /**

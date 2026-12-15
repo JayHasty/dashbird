@@ -75,6 +75,8 @@ jobs:
             --exclude 'public/data/phone-lan-url.txt' \
             --exclude /deploy/jayhasty-site/ \
             --exclude .github \
+            --exclude .deploy-secrets \
+            --exclude .cursor \
             ./ "dashbird-cloud:${REMOTE_DIR}/"
 
           if [[ -f data/gmail-daily-summary-guide.md ]]; then

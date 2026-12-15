@@ -242,6 +242,12 @@ export function applyParentField(parent, field, value, source) {
     if (day) parent.deadline = day;
     return;
   }
+  if (field === 'note') {
+    const text = clip(value, 400);
+    if (!text) return;
+    parent.note = clip([parent.note, text].filter(Boolean).join(' '), 800);
+    return;
+  }
   if (field === 'checklist' || field === 'step') {
     const text = clip(value, 240);
     if (!text) return;
@@ -346,11 +352,15 @@ export function normalizeStep(raw) {
   if (!text) return null;
   const source = normalizeSource(raw.source);
   const who = raw.who === 'agent' || raw.who === 'you' ? raw.who : inferStepWho(text, source);
+  const approval = who === 'agent' && ['waiting', 'approved', 'done'].includes(raw.approval) ? raw.approval : '';
+  const result = clip(raw.result, 800);
   return {
     id: clip(raw.id, 80) || newId(),
     text,
     done: raw.done === true,
     who,
+    approval,
+    result,
     source,
   };
 }
@@ -396,7 +406,25 @@ export function normalizeParent(raw) {
     commitment: normalizeCommitment(raw.commitment),
     steps,
     createdAt: clip(raw.createdAt, 40) || new Date().toISOString(),
+    sourceTaskIds: (Array.isArray(raw.sourceTaskIds) ? raw.sourceTaskIds : [])
+      .map((id) => String(id || '').trim())
+      .filter((id) => /^\d+$/.test(id))
+      .slice(0, 40),
   };
+  const priority = Number(raw.priority);
+  if (Number.isFinite(priority)) parent.priority = Math.max(0, Math.min(99, Math.round(priority)));
+  const note = clip(raw.note, 2000);
+  if (note) parent.note = note;
+  parent.where = ['home', 'van', 'anywhere'].includes(raw.where) ? raw.where : 'anywhere';
+  parent.device = ['phone', 'computer', 'either'].includes(raw.device) ? raw.device : 'either';
+  if (raw.tag === 'ambo') parent.tag = 'ambo';
+  if (raw.mailCheck === true) parent.mailCheck = true;
+  const mailQuery = clip(raw.mailQuery, 160);
+  if (mailQuery) parent.mailQuery = mailQuery;
+  const mailStatus = clip(raw.mailStatus, 500);
+  if (mailStatus) parent.mailStatus = mailStatus;
+  const mailCheckedAt = clip(raw.mailCheckedAt, 40);
+  if (mailCheckedAt) parent.mailCheckedAt = mailCheckedAt;
   if (type === 'errand') {
     parent.outcome = clip(raw.outcome, 400);
     parent.deadline = normalizeDay(raw.deadline);
@@ -417,7 +445,7 @@ export function normalizeParent(raw) {
     const used = Number(raw.sittingsUsed);
     parent.sittingsUsed = Number.isFinite(used) && used > 0 ? Math.min(9, Math.round(used)) : 0;
     parent.closeAs = ['drop', 'note', 'venture'].includes(raw.closeAs) ? raw.closeAs : '';
-    parent.note = clip(raw.note, 800);
+    parent.note = clip(raw.note, 2000);
   }
   if (clip(raw.attachToParentId, 80)) parent.attachToParentId = clip(raw.attachToParentId, 80);
   return parent;
@@ -699,4 +727,122 @@ export function applyHoleAnswer(hole, answer, targets) {
   } else if (targets.parent) {
     applyParentField(targets.parent, field, text, hole.source);
   }
+}
+
+/**
+ * Remove a sitting the person told the agent to delete, including its steps.
+ * "this" uses the sitting currently being asked about.
+ * @param {{ parents?: Record<string, unknown>[], inbox?: Record<string, unknown>[], holes?: Record<string, unknown>[], pin?: { commitmentId?: string } | null }} state
+ * @param {string} target
+ * @param {string} [focusTitle]
+ */
+export function removeMatchingSittings(state, target, focusTitle = '') {
+  const want = looseTitle(target);
+  const focus = looseTitle(focusTitle);
+  const pronoun = !want || /^(it|this|that|them)$/.test(want);
+  const match = (title) => {
+    const name = looseTitle(title);
+    if (!name) return false;
+    if (pronoun) return Boolean(focus) && name === focus;
+    if (name === want) return true;
+    if (want.length >= 4 && name.includes(want)) return true;
+    return name.length >= 4 && want.includes(name);
+  };
+  /** @type {Map<string, { title: string, steps: number }>} */
+  const hits = new Map();
+  const note = (title, steps) => {
+    const key = looseTitle(title);
+    if (!key) return;
+    const prior = hits.get(key);
+    if (!prior) hits.set(key, { title: String(title || '').trim(), steps });
+    else prior.steps = Math.max(prior.steps, steps);
+  };
+  const removedIds = new Set();
+  state.parents = (state.parents || []).filter((parent) => {
+    const title = parent?.commitment?.title || parent?.outcome || '';
+    if (!match(title)) return true;
+    note(title, stepCount(parent));
+    if (parent?.id) removedIds.add(parent.id);
+    if (state.pin?.commitmentId && state.pin.commitmentId === parent?.commitment?.id) state.pin = null;
+    return false;
+  });
+  state.inbox = (state.inbox || []).filter((item) => {
+    const draft = item?.draft;
+    const title = draft?.commitment?.title || draft?.outcome || item?.note || '';
+    if (!match(title)) return true;
+    note(title, stepCount(draft));
+    if (draft?.id) removedIds.add(draft.id);
+    return false;
+  });
+  state.holes = (state.holes || []).filter((hole) => !removedIds.has(hole?.fills?.parentId));
+  const removed = [...hits.values()];
+  if (!removed.length) {
+    const name = pronoun ? (focusTitle || 'that sitting') : target;
+    return { removed, reply: `I looked for “${clip(name, 80)}” and it is not on the board.` };
+  }
+  const bits = removed.map((row) => (
+    row.steps ? `“${row.title}” and its ${row.steps} step${row.steps === 1 ? '' : 's'}` : `“${row.title}”`
+  ));
+  return { removed, reply: `I deleted ${bits.join('; ')}.` };
+}
+
+/**
+ * @param {Record<string, unknown> | null | undefined} row
+ */
+function stepCount(row) {
+  const steps = Array.isArray(row?.steps) ? row.steps.length : 0;
+  const checklist = Array.isArray(row?.checklist) ? row.checklist.length : 0;
+  return steps + checklist;
+}
+
+/**
+ * @param {unknown} text
+ */
+function looseTitle(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(the|a|an|tasks|task|sittings|sitting|items|item|errands|errand)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * @param {unknown} raw
+ */
+export function normalizeIdea(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = clip(raw.title, 160);
+  if (!title) return null;
+  return {
+    id: clip(raw.id, 80) || newId(),
+    title,
+    note: clip(raw.note, 2000),
+    goNoGo: clip(raw.goNoGo, 800),
+    founderNotes: clip(raw.founderNotes, 2000),
+  };
+}
+
+/**
+ * "I need to call them" means the agent finds the number before the call.
+ * @param {Record<string, unknown>} parent
+ */
+export function foldCallRequest(parent) {
+  const note = String(parent?.note || '');
+  if (!/\b(i need to call|have to call|need to call|call them|gotta call)\b/i.test(note)) return parent;
+  const listKey = parent.type === 'errand' ? 'checklist' : 'steps';
+  const list = Array.isArray(parent[listKey]) ? [...parent[listKey]] : [];
+  if (!list.some((step) => /find the (phone )?number/i.test(String(step?.text || '')))) {
+    list.unshift({
+      id: newId(),
+      text: 'Find the number and have it ready',
+      done: false,
+      who: 'agent',
+      approval: 'waiting',
+      result: '',
+      source: { kind: 'you', title: 'You' },
+    });
+  }
+  parent[listKey] = list;
+  return parent;
 }

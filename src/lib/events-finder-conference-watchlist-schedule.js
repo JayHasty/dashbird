@@ -1,13 +1,18 @@
 /**
- * Daily refresh for tracked Big Events. Once per day (default 04:00 local) re-run
- * research for every conference/festival on the watchlist so newly-announced
- * dates, ticket price changes, early-bird windows, and sale-status changes are
- * picked up automatically. Runs sequentially with small delays and respects the
- * research in-flight dedup inside researchConferenceQuery.
+ * Refresh for tracked Big Events. Once per day (default 04:00 local) re-run
+ * research so newly-announced dates, ticket prices, and sale windows get picked
+ * up. An estimated edition that is still more than the heads-up window away is
+ * checked once a week. Inside that window, and for any edition with announced
+ * dates, the check is every day. Runs sequentially with small delays.
  */
 import { loadEventsFinderCriteria } from './events-finder-criteria-store.js';
 import { dataBackupLocalParts } from './data-backup-schedule.js';
 import {
+  loadConferenceWatchlistStore,
+  slugFromQuery,
+} from './events-finder-conference-watchlist-store.js';
+import {
+  CONFERENCE_HEADS_UP_DAYS,
   researchConferenceQuery,
   normalizeConferenceWatchlist,
 } from './events-finder-conference-watchlist.js';
@@ -15,6 +20,41 @@ import {
 const CHECK_MS = 60_000;
 const STARTUP_DELAY_MS = 30_000;
 const DELAY_BETWEEN_MS = 8_000;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * @param {string | null | undefined} ymd
+ * @returns {number | null}
+ */
+function parseYmdNoon(ymd) {
+  const s = String(ymd || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const ms = Date.parse(`${s}T12:00:00Z`);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Estimated editions more than the heads-up window away refresh weekly.
+ * Inside the window, and any edition that is not estimated, refresh daily.
+ * The caller runs once a day, so "due" means "include in today's pass."
+ * @param {Record<string, unknown> | null | undefined} rec
+ * @param {Date} [now]
+ */
+export function bigEventDueForRefresh(rec, now = new Date()) {
+  if (!rec) return true;
+  const t = now.getTime();
+  const startMs = parseYmdNoon(/** @type {string} */ (rec.eventStart));
+  const endMs = parseYmdNoon(/** @type {string} */ (rec.eventEnd)) || startMs;
+  const leadMs = CONFERENCE_HEADS_UP_DAYS * DAY_MS;
+  const insideWindow = startMs != null && t >= startMs - leadMs && t <= endMs + DAY_MS;
+  if (insideWindow) return true;
+  const estimated = rec.nextEditionEstimated === true || !rec.eventStart;
+  if (!estimated) return true;
+  const researched = Date.parse(String(rec.researchedAt || ''));
+  if (!Number.isFinite(researched)) return true;
+  return t - researched >= WEEK_MS;
+}
 
 /** @type {ReturnType<typeof setInterval> | null} */
 let timer = null;
@@ -48,15 +88,24 @@ function refreshTz(env = process.env) {
 }
 
 /**
- * Re-research every tracked Big Event sequentially.
+ * Re-research tracked Big Events that are due.
+ * Estimated editions outside the heads-up window are due once a week.
  * @param {NodeJS.ProcessEnv} [env]
- * @returns {Promise<{ count: number, ok: number }>}
+ * @returns {Promise<{ count: number, ok: number, skippedWeekly: number }>}
  */
 export async function runBigEventsDailyRefresh(env = process.env) {
   const criteria = await loadEventsFinderCriteria();
   const names = normalizeConferenceWatchlist(criteria.conferenceWatchlist);
+  const store = await loadConferenceWatchlistStore(env);
+  const now = new Date();
   let ok = 0;
+  let skippedWeekly = 0;
   for (const name of names) {
+    const rec = store.bySlug?.[slugFromQuery(name)] || null;
+    if (!bigEventDueForRefresh(rec, now)) {
+      skippedWeekly += 1;
+      continue;
+    }
     try {
       const r = await researchConferenceQuery(name, env);
       if (r?.ok) ok += 1;
@@ -65,7 +114,10 @@ export async function runBigEventsDailyRefresh(env = process.env) {
     }
     await new Promise((r) => setTimeout(r, DELAY_BETWEEN_MS));
   }
-  return { count: names.length, ok };
+  if (skippedWeekly) {
+    console.log(`[big-events] weekly hold: ${skippedWeekly} estimated event(s) outside the ${CONFERENCE_HEADS_UP_DAYS}-day window`);
+  }
+  return { count: names.length, ok, skippedWeekly };
 }
 
 /**
@@ -92,7 +144,7 @@ export function startBigEventsDailyRefreshScheduler(env = process.env) {
     console.log(`[big-events] daily refresh starting (${local.ymd})`);
     try {
       const r = await runBigEventsDailyRefresh(env);
-      console.log(`[big-events] daily refresh done (${r.ok}/${r.count})`);
+      console.log(`[big-events] daily refresh done (${r.ok} researched, ${r.skippedWeekly || 0} held for weekly, ${r.count} tracked)`);
     } catch (e) {
       console.warn('[big-events] daily refresh failed', e?.message || e);
       lastRunYmd = null;

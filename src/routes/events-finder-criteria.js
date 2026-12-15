@@ -33,6 +33,7 @@ function geoPayload(geo) {
     homeCities: geo.homeCities,
     bayAreaHomeCities: BAY_AREA_HOME_CITIES,
     locationMode: geo.locationMode || 'home',
+    nycSearch: geo.nycSearch === true,
     maxMiles: geo.maxMiles ?? null,
   };
 }

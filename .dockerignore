@@ -2,3 +2,5 @@ node_modules
 .git
 .env
 requests.txt
+.deploy-secrets
+.cursor

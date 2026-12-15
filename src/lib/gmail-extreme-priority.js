@@ -3,6 +3,7 @@
  * Recruiter / Greenhouse application mail becomes a Daily Summary item
  * with priority=extreme. Weekly job-alert mail is excluded.
  */
+import { presentEmailText } from './email-plain-text.js';
 import { fetchWeeklyMailboxMessages } from './gmail-weekly-summary-fetch.js';
 import { gmailIntakeAddresses } from './events-finder-gmail.js';
 import {
@@ -68,10 +69,10 @@ export function extremePriorityItemFromMessage(msg) {
   const item = {
     title: subject.slice(0, 200) || 'Anthropic application update',
     company,
-    detail: String(msg?.snippet || msg?.text || 'Anthropic / Greenhouse mail about the CS application.')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 400),
+    detail: presentEmailText(
+      msg?.snippet || msg?.text || 'Anthropic / Greenhouse mail about the CS application.',
+      400,
+    ) || 'Anthropic / Greenhouse mail about the CS application.',
     needsReply,
     deadline: null,
     deadlineSource: needsReply ? 'response_48h' : 'none',

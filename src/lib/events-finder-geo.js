@@ -149,6 +149,387 @@ export function homeCitiesForLocation(loc) {
   return { bayArea: false, homeCities: [], locationSlugs: [] };
 }
 
+/** Boroughs and trip-adjacent cities → Eventbrite state. Never guess NY for an unknown city. */
+const EVENTBRITE_CITY_STATE = new Map([
+  ['new york', 'NY'],
+  ['brooklyn', 'NY'],
+  ['manhattan', 'NY'],
+  ['queens', 'NY'],
+  ['bronx', 'NY'],
+  ['the bronx', 'NY'],
+  ['staten island', 'NY'],
+  ['harlem', 'NY'],
+  ['jersey city', 'NJ'],
+  ['hoboken', 'NJ'],
+  ['newark', 'NJ'],
+]);
+
+const NY_PLACE_RE =
+  /\b(new york city|new york|nyc|brooklyn|manhattan|queens|staten island|the bronx|bronx|harlem)\b/i;
+
+const NY_EVENT_TEXT_RE =
+  /\b(new york city|new york|nyc|brooklyn|manhattan|staten island|climate week nyc)\b/i;
+
+/** Process-lifetime URLs already resolved to New York, so home ingest does not refetch them. */
+const learnedNewYorkUrls = new Set();
+
+/**
+ * @param {string | null | undefined} url
+ * @returns {string}
+ */
+function eventUrlKey(url) {
+  return String(url || '').split('#')[0].trim().toLowerCase();
+}
+
+/**
+ * @param {string | null | undefined} url
+ */
+export function noteNewYorkEventUrl(url) {
+  const key = eventUrlKey(url);
+  if (key.startsWith('http://') || key.startsWith('https://')) learnedNewYorkUrls.add(key);
+}
+
+/**
+ * @param {object | null | undefined} event
+ */
+function rememberNewYorkEvent(event) {
+  noteNewYorkEventUrl(event?.url);
+  const raw = event?.raw && typeof event.raw === 'object' ? event.raw : {};
+  for (const list of [raw.urls, raw.followUrls]) {
+    if (!Array.isArray(list)) continue;
+    for (const url of list) noteNewYorkEventUrl(url);
+  }
+}
+
+/**
+ * @param {object | null | undefined} event
+ * @returns {boolean}
+ */
+function eventHasKnownNewYorkUrl(event) {
+  if (learnedNewYorkUrls.has(eventUrlKey(event?.url))) return true;
+  const raw = event?.raw && typeof event.raw === 'object' ? event.raw : {};
+  for (const list of [raw.urls, raw.followUrls]) {
+    if (!Array.isArray(list)) continue;
+    if (list.some((url) => learnedNewYorkUrls.has(eventUrlKey(url)))) return true;
+  }
+  return false;
+}
+
+/**
+ * @param {string | null | undefined} city
+ * @param {string | null | undefined} fallbackAbbrev
+ * @returns {string | null}
+ */
+function eventbriteStateForCity(city, fallbackAbbrev) {
+  const mapped = EVENTBRITE_CITY_STATE.get(normalizeCityName(city));
+  if (mapped) return mapped;
+  const fb = String(fallbackAbbrev || '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(fb) ? fb : null;
+}
+
+/**
+ * New York City / NY state. A conflicting state abbreviation (NJ, CA, …) wins
+ * so "Jersey City, NJ" is not treated as a New York search.
+ * @param {{
+ *   city?: string | null,
+ *   place?: string | null,
+ *   label?: string | null,
+ *   stateAbbrev?: string | null,
+ *   stateName?: string | null,
+ * }} [loc]
+ * @returns {boolean}
+ */
+export function isNewYorkPlace(loc) {
+  const st = String(loc?.stateAbbrev || '').trim().toUpperCase();
+  if (st === 'NY') return true;
+  if (st && st !== 'NY') return false;
+  const stateName = String(loc?.stateName || '').trim();
+  if (/^new york$/i.test(stateName)) return true;
+  const blob = [loc?.city, loc?.place, loc?.label].filter(Boolean).join(' ');
+  return NY_PLACE_RE.test(blob);
+}
+
+/**
+ * @param {string | null | undefined} slug
+ * @returns {boolean}
+ */
+export function isNewYorkEventbriteSlug(slug) {
+  return String(slug || '').trim().toLowerCase().startsWith('ny--');
+}
+
+/**
+ * @param {{
+ *   mode?: string | null,
+ *   zip?: string | null,
+ *   city?: string | null,
+ *   place?: string | null,
+ *   stateAbbrev?: string | null,
+ *   stateName?: string | null,
+ *   label?: string | null,
+ *   awayProfile?: { id?: string | null } | null,
+ *   events?: {
+ *     filterCities?: string[] | null,
+ *     facebookLocation?: string | null,
+ *     partifulRegion?: string | null,
+ *   } | null,
+ * }} loc
+ * @returns {{
+ *   nycSearch: boolean,
+ *   includeNycMeetupPins: boolean,
+ *   webpageSeedProfileId: string | null,
+ *   facebookPlace: string | null,
+ *   partifulRegion: string | null,
+ *   eventbriteSlugs: string[],
+ *   homeCities: string[],
+ *   bayArea: boolean,
+ * }}
+ */
+export function selectEventsSearchTargets(loc) {
+  const mode = loc?.mode === 'preview' || loc?.mode === 'away' ? loc.mode : 'home';
+  const explicitStay = mode === 'preview' || mode === 'away';
+  const events = loc?.events && typeof loc.events === 'object' ? loc.events : {};
+  const filterCities = Array.isArray(events.filterCities)
+    ? events.filterCities.map((c) => String(c || '').trim()).filter(Boolean)
+    : [];
+  const nyStay = explicitStay && isNewYorkPlace(loc);
+
+  if (!explicitStay) {
+    const home = homeCitiesForLocation({
+      city: loc?.city,
+      place: loc?.place,
+      stateAbbrev: loc?.stateAbbrev,
+    });
+    const homeIsNy = isNewYorkPlace(loc);
+    const eventbriteSlugs = homeIsNy
+      ? home.locationSlugs.filter(Boolean)
+      : home.locationSlugs.filter((s) => s && !isNewYorkEventbriteSlug(s));
+    return {
+      nycSearch: false,
+      includeNycMeetupPins: false,
+      webpageSeedProfileId: null,
+      facebookPlace: null,
+      partifulRegion: null,
+      eventbriteSlugs,
+      homeCities: home.homeCities,
+      bayArea: home.bayArea && !homeIsNy,
+    };
+  }
+
+  if (nyStay) {
+    const cities = filterCities.length ? filterCities : [loc?.city || 'New York'];
+    const eventbriteSlugs = cities
+      .map((c) => eventbriteLocationSlug({
+        city: c,
+        stateAbbrev: eventbriteStateForCity(c, loc?.stateAbbrev || 'NY'),
+      }))
+      .filter(Boolean);
+    const profileId = String(loc?.awayProfile?.id || '').trim();
+    const facebookPlace = String(events.facebookLocation || loc?.city || 'New York').trim() || 'New York';
+    const partifulRegion = String(events.partifulRegion || 'nyc').trim().toLowerCase() || 'nyc';
+    return {
+      nycSearch: true,
+      includeNycMeetupPins: true,
+      webpageSeedProfileId: profileId || null,
+      facebookPlace,
+      partifulRegion,
+      eventbriteSlugs,
+      homeCities: cities,
+      bayArea: false,
+    };
+  }
+
+  const cities = filterCities.length ? filterCities : (loc?.city ? [loc.city] : []);
+  const eventbriteSlugs = cities
+    .map((c) => {
+      const st = eventbriteStateForCity(c, loc?.stateAbbrev);
+      if (!st || st === 'NY') return null;
+      return eventbriteLocationSlug({ city: c, stateAbbrev: st });
+    })
+    .filter((s) => s && !isNewYorkEventbriteSlug(s));
+  const fb = String(events.facebookLocation || '').trim();
+  const region = String(events.partifulRegion || '').trim().toLowerCase();
+  return {
+    nycSearch: false,
+    includeNycMeetupPins: false,
+    webpageSeedProfileId: null,
+    facebookPlace: fb && !isNewYorkPlace({ city: fb, place: fb }) ? fb : (loc?.city || null),
+    partifulRegion: region && !/^(nyc|new-york|newyork)$/i.test(region) ? region : null,
+    eventbriteSlugs,
+    homeCities: cities,
+    bayArea: false,
+  };
+}
+
+/**
+ * @param {import('./resolve-active-location.js').ActiveLocation | {
+ *   mode?: string,
+ *   zip?: string | null,
+ *   city?: string | null,
+ *   place?: string | null,
+ *   stateAbbrev?: string | null,
+ *   stateName?: string | null,
+ *   label?: string | null,
+ *   awayProfile?: { id?: string | null } | null,
+ *   events?: {
+ *     filterCities?: string[] | null,
+ *     facebookLocation?: string | null,
+ *     partifulRegion?: string | null,
+ *   } | null,
+ * }} active
+ */
+export function selectEventsSearchTargetsFromActive(active) {
+  let city = active?.city || null;
+  if (!city && active?.place) {
+    city = String(active.place).split(',')[0].trim() || null;
+  }
+  const explicit = active?.mode === 'preview' || active?.mode === 'away';
+  return selectEventsSearchTargets({
+    mode: active?.mode,
+    zip: active?.zip,
+    city,
+    place: active?.place,
+    stateAbbrev: active?.stateAbbrev,
+    stateName: active?.stateName,
+    label: active?.label,
+    awayProfile: active?.awayProfile || null,
+    events: explicit ? active?.events || null : null,
+  });
+}
+
+/**
+ * Eventbrite destination slug to fetch. Bay / other stays never receive an `ny--` slug.
+ * @param {{
+ *   nycSearch?: boolean,
+ *   locationSlugs?: string[] | null,
+ *   locationSlug?: string | null,
+ *   city?: string | null,
+ *   stateAbbrev?: string | null,
+ *   place?: string | null,
+ * }} geo
+ * @returns {string}
+ */
+export function eventbriteListingSlug(geo) {
+  const allowNy = geo?.nycSearch === true;
+  const slugs = [
+    ...(Array.isArray(geo?.locationSlugs) ? geo.locationSlugs : []),
+    geo?.locationSlug,
+  ].map((s) => String(s || '').trim()).filter(Boolean);
+  const picked = slugs.find((s) => allowNy || !isNewYorkEventbriteSlug(s));
+  if (picked) return picked;
+  if (allowNy) {
+    return eventbriteLocationSlug({
+      city: geo?.city || 'New York',
+      stateAbbrev: 'NY',
+    }) || 'ny--new-york';
+  }
+  const city = geo?.city && !isNewYorkPlace(geo) ? geo.city : 'San Francisco';
+  const st = !isNewYorkPlace(geo) && geo?.stateAbbrev ? geo.stateAbbrev : 'CA';
+  return eventbriteLocationSlug({ city, stateAbbrev: st }) || 'ca--san-francisco';
+}
+
+/**
+ * Facebook place string. A Bay home never searches "New York".
+ * @param {{
+ *   nycSearch?: boolean,
+ *   facebookLocation?: string | null,
+ *   city?: string | null,
+ *   stateAbbrev?: string | null,
+ *   place?: string | null,
+ * }} geo
+ * @returns {string}
+ */
+/**
+ * Remove New York place words from a Facebook query line.
+ * Empty when the line was only a New York place.
+ * @param {string} line
+ * @returns {string}
+ */
+export function omitNewYorkSearchPhrase(line) {
+  return String(line || '')
+    .replace(/\bnew york city\b/gi, ' ')
+    .replace(/\bnew york\b/gi, ' ')
+    .replace(/\bnyc\b/gi, ' ')
+    .replace(/\bbrooklyn\b/gi, ' ')
+    .replace(/\bmanhattan\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function facebookSearchPlace(geo) {
+  if (geo?.nycSearch === true) {
+    return String(geo?.facebookLocation || geo?.city || 'New York').trim() || 'New York';
+  }
+  const override = String(geo?.facebookLocation || '').trim();
+  const city = String(geo?.city || '').trim();
+  // An away-profile "New York" place must not override a Bay (or other non-NY) city.
+  if (override && isNewYorkPlace({ city: override, place: override }) && !isNewYorkPlace(geo)) {
+    if (city && !isNewYorkPlace({ city, stateAbbrev: geo?.stateAbbrev, place: geo?.place })) {
+      return city;
+    }
+    return 'San Francisco';
+  }
+  return override || city || 'San Francisco';
+}
+
+/**
+ * Title, venue, city, or URL is a New York event. A real Bay Area city label wins
+ * over a passing NYC mention.
+ * @param {{
+ *   city?: string | null,
+ *   venueCity?: string | null,
+ *   listingCity?: string | null,
+ *   venue?: string | null,
+ *   location?: string | null,
+ *   title?: string | null,
+ *   url?: string | null,
+ * }} event
+ * @returns {boolean}
+ */
+export function eventClearlyNewYork(event) {
+  const explicit = [event?.city, event?.venueCity, event?.listingCity]
+    .map((c) => String(c || '').trim())
+    .filter(Boolean);
+  if (explicit.some((c) => isNewYorkPlace({ city: c }))) return true;
+  const label = eventCityLabel(event);
+  if (label && label !== 'Unknown' && isBayAreaCity(label)) return false;
+  if (eventHasKnownNewYorkUrl(event)) return true;
+  const blob = [event?.title, event?.venue, event?.location, event?.url]
+    .map((s) => String(s || ''))
+    .join(' \n ');
+  if (/climateweeknyc|nycclimateweek|nyhackers|climate-tech-nyc/i.test(blob)) return true;
+  return NY_EVENT_TEXT_RE.test(blob);
+}
+
+/**
+ * @param {{
+ *   city?: string | null,
+ *   place?: string | null,
+ *   stateAbbrev?: string | null,
+ *   homeCities?: string[] | null,
+ * }} home
+ * @returns {boolean}
+ */
+export function homeAllowsNewYorkEvents(home) {
+  if (isNewYorkPlace(home)) return true;
+  const cities = Array.isArray(home?.homeCities) ? home.homeCities : [];
+  return cities.some((c) => isNewYorkPlace({ city: c }));
+}
+
+/**
+ * @param {object[] | null | undefined} events
+ * @param {{ nycSearch?: boolean }} geo
+ * @returns {object[]}
+ */
+export function omitNewYorkEventsUnlessStay(events, geo) {
+  const list = Array.isArray(events) ? events : [];
+  if (geo?.nycSearch === true) return list;
+  return list.filter((ev) => {
+    if (!eventClearlyNewYork(ev)) return true;
+    rememberNewYorkEvent(ev);
+    return false;
+  });
+}
+
 /**
  * Cities from the Bay catalog within `miles` of a point (sorted nearest-first).
  * @param {number} lat
@@ -210,33 +591,41 @@ export async function resolveEventsFinderGeo(env = process.env) {
   if (!city && loc.place) {
     city = String(loc.place).split(',')[0].trim() || null;
   }
-  const home = homeCitiesForLocation({
+  const targets = selectEventsSearchTargets({
+    mode: active.mode,
+    zip: loc.zip,
     city,
     place: loc.place,
     stateAbbrev: loc.stateAbbrev,
+    stateName: loc.stateName,
+    label: active.label,
+    awayProfile: active.awayProfile,
+    events: useAway ? active.events : null,
   });
-  let homeCities = home.homeCities;
-  let bayArea = home.bayArea;
-  let locationSlugs = home.locationSlugs;
-  if (useAway && Array.isArray(active.events.filterCities) && active.events.filterCities.length) {
-    homeCities = [...active.events.filterCities];
-    bayArea = false;
-    locationSlugs = homeCities
-      .map((c) => eventbriteLocationSlug({ city: c, stateAbbrev: loc.stateAbbrev || 'NY' }))
-      .filter(Boolean);
-  }
+  const locationSlugs = targets.eventbriteSlugs;
+  const draft = {
+    ...loc,
+    city,
+    stateAbbrev: loc.stateAbbrev,
+    place: loc.place,
+    nycSearch: targets.nycSearch,
+    locationSlugs,
+  };
   return {
     ...loc,
     city,
     geoMode: 'city',
-    bayArea,
-    homeCities,
-    locationSlug: locationSlugs[0] || eventbriteLocationSlug({ city, stateAbbrev: loc.stateAbbrev }),
+    bayArea: targets.bayArea,
+    homeCities: targets.homeCities,
+    locationSlug: eventbriteListingSlug(draft),
     locationSlugs,
     locationMode: active.mode,
-    facebookLocation: active.events.facebookLocation || null,
-    partifulRegion: active.events.partifulRegion || null,
-    maxMiles: active.events.maxMiles,
+    nycSearch: targets.nycSearch,
+    includeNycMeetupPins: targets.includeNycMeetupPins,
+    webpageSeedProfileId: targets.webpageSeedProfileId,
+    facebookLocation: targets.facebookPlace,
+    partifulRegion: targets.partifulRegion,
+    maxMiles: useAway ? active.events.maxMiles : null,
   };
 }
 
@@ -734,6 +1123,9 @@ export function eventLocalDayAndMinutes(start, timeZone = 'America/Los_Angeles')
  */
 export function eventPassesFeedFilters(event, filters, home, opts = {}) {
   const distanceMiles = eventDistanceMilesWithCityFallback(event, home);
+  if (eventClearlyNewYork(event) && !homeAllowsNewYorkEvents(home)) {
+    return { ok: false, reason: 'city', distanceMiles, cityMatch: false };
+  }
   const attendanceWanted = String(filters?.attendance || 'any')
     .trim()
     .toLowerCase()
@@ -791,8 +1183,13 @@ export function eventPassesFeedFilters(event, filters, home, opts = {}) {
   if (start && !Number.isNaN(start.getTime())) {
     const local = eventLocalDayAndMinutes(start, timeZone);
     const day = local?.day || start.toISOString().slice(0, 10);
+    const today = eventLocalDayAndMinutes(new Date(), timeZone)?.day || '';
+    // A leftover pick of days that have already passed hides the whole upcoming
+    // catalog (the feed looks like channels stopped pulling). Keep today and later.
     const dates = Array.isArray(filters?.dates)
-      ? filters.dates.map((d) => String(d).slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      ? filters.dates
+          .map((d) => String(d).slice(0, 10))
+          .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && (!today || d >= today))
       : [];
     if (dates.length) {
       if (!dates.includes(day)) {

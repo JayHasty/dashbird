@@ -49,6 +49,10 @@ Always exclude — even if something else might match:
 - Password resets and security codes
 - Event invites, RSVPs, info sessions, workshops (Events Finder)
 - Shipping/delivery noise with no action needed
+- Payment receipts, paid invoices, and transfer-processing notices when nothing is due
+- Account, bank, credit-card, or premium statements when nothing is past due
+- Email-address or account-change notices that do not ask if it was me
+- Appointment reminders and order-review requests with no reply needed
 - Unsubscribe / list hygiene mail
 - Anything from @westernp.com
 

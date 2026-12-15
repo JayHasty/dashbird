@@ -596,7 +596,7 @@ export function normalizeContact(raw) {
     firstName,
     lastName,
     nickname: titleCaseName(cleanStr(raw.nickname, 120)),
-    memoryJog: cleanStr(raw.memoryJog, 80),
+    memoryJog: cleanStr(raw.memoryJog, 2000),
     aliases: cleanStrList(raw.aliases, 20).map(titleCaseName),
     kinds,
     hasKids,

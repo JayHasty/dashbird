@@ -27,6 +27,21 @@ const BOOKMARKS_PERSONAL = path.join(root, 'public/data/bookmarks-personal.json'
 const DEFAULT_CACHE_MS = 6 * 60 * 60 * 1000;
 const UA = 'Mozilla/5.0 (compatible; DashbirdEvents/1.0; +https://github.com/local/dashbird)';
 
+/**
+ * Venue calendars that are wired even when Personal bookmarks are missing.
+ * Bookmarks still add more pages; these two were the live Artisans / Prescott feeds.
+ */
+const BUILTIN_WEBPAGE_PINS = [
+  {
+    label: 'Artisans Asylum',
+    url: 'https://www.artisansasylum.com/upcoming-class-calendar',
+  },
+  {
+    label: 'Prescott Market',
+    url: 'https://www.prescottmarket.com/events',
+  },
+];
+
 /** Hosts with their own Events finder ingest — skip generic webpage listing. */
 export const WEBPAGE_LISTING_SKIP_HOSTS = new Set([
   'partiful.com',
@@ -40,6 +55,10 @@ export const WEBPAGE_LISTING_SKIP_HOSTS = new Set([
   'themultiverse.school',
   'dorkbotsf.org',
   'coolstuff.ju.mp',
+  'boxshopsf.org',
+  'sfmcd.org',
+  'oaklandfirstfridays.org',
+  'oaklandartmurmur.org',
   'fetlife.com',
   'mail.google.com',
   't.me',
@@ -132,7 +151,7 @@ function decodeHtml(raw) {
  * Load bookmark listing pages (label + url) for generic webpage ingest.
  * @returns {Promise<Array<{ label: string, url: string, host: string }>>}
  */
-export async function loadWebpageListingPins() {
+export async function loadWebpageListingPins(env = process.env) {
   /** @type {Array<{ label: string, url: string, host: string }>} */
   const out = [];
   const seen = new Set();
@@ -160,22 +179,30 @@ export async function loadWebpageListingPins() {
       out.push({ label, url, host });
     }
   } catch {
-    /* bookmarks missing — no pins */
+    /* bookmarks missing — builtin pins still apply */
   }
 
-  // Away-base seed URLs (e.g. Climate Week NYC) when preview/auto Away is on.
+  for (const pin of BUILTIN_WEBPAGE_PINS) {
+    const url = pin.url;
+    const host = hostnameFromHref(url);
+    if (!host || !isWebpageListingHost(host)) continue;
+    const key = url.toLowerCase().replace(/\/+$/, '');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label: pin.label, url, host });
+  }
+
+  // Away-base seed URLs only for an explicit stay in that profile's city.
+  // Climate Week NYC is not a fallback for Bay home or for a non-NY trip.
   try {
     const { resolveActiveLocation } = await import('./resolve-active-location.js');
-    const active = await resolveActiveLocation();
-    if (active.mode === 'preview' || active.mode === 'away') {
+    const { selectEventsSearchTargetsFromActive } = await import('./events-finder-geo.js');
+    const active = await resolveActiveLocation({ env });
+    const seedProfileId = selectEventsSearchTargetsFromActive(active).webpageSeedProfileId;
+    if (seedProfileId) {
       const seedPath = path.join(root, 'src/data/away-events-seed-urls.json');
       const seeds = JSON.parse(await readFile(seedPath, 'utf8'));
-      const profileId = active.awayProfile?.id || '';
-      const urls = Array.isArray(seeds?.[profileId])
-        ? seeds[profileId]
-        : Array.isArray(seeds?.['nyc-climate-week'])
-          ? seeds['nyc-climate-week']
-          : [];
+      const urls = Array.isArray(seeds?.[seedProfileId]) ? seeds[seedProfileId] : [];
       for (const url of urls) {
         const href = String(url || '').trim();
         if (!/^https?:\/\//i.test(href)) continue;
@@ -690,7 +717,7 @@ async function writeCache(payload, env = process.env) {
  * @param {{ forceRefresh?: boolean }} [opts]
  */
 export async function fetchWebpageListingEvents(env = process.env, opts = {}) {
-  const pins = await loadWebpageListingPins();
+  const pins = await loadWebpageListingPins(env);
   const cache = await readCache(env);
   const cachedAt = Date.parse(String(cache?.cachedAt || ''));
   const fresh =

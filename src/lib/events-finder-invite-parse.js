@@ -11,6 +11,7 @@ import {
   isTelegramPlaceholderUrl,
   normalizeEventPageUrl,
 } from './events-finder-event-url.js';
+import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
 
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 
@@ -49,7 +50,8 @@ const VISION_FALLBACK_MODELS = [
   'nvidia/nemotron-nano-12b-v2-vl:free',
 ];
 const TEXT_FALLBACK_MODELS = [
-  'openai/gpt-oss-20b:free',
+  'openrouter/free',
+  'nvidia/nemotron-3.5-lightning:free',
 ];
 
 /**
@@ -113,54 +115,13 @@ function openRouterHeaders(env = process.env) {
  */
 async function openRouterChatJson(args) {
   const env = args.env || process.env;
-  const models = [...new Set((args.models || []).map((m) => String(m || '').trim()).filter(Boolean))];
-  if (!models.length) return { ok: false, error: 'no_model' };
-  const maxTokens = Math.max(64, Math.min(8192, Number(args.maxTokens) || 2048));
-  let lastError = 'openrouter_failed';
-  let lastDetail = '';
-
-  for (const model of models) {
-    let r;
-    try {
-      r = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
-        method: 'POST',
-        headers: openRouterHeaders(env),
-        body: JSON.stringify({
-          model,
-          temperature: args.temperature ?? 0.1,
-          max_tokens: maxTokens,
-          response_format: { type: 'json_object' },
-          messages: args.messages,
-        }),
-      });
-    } catch (e) {
-      lastError = String(e?.message || e);
-      continue;
-    }
-    if (!r.ok) {
-      lastDetail = await r.text().catch(() => '');
-      lastError = `openrouter_http_${r.status}`;
-      // Retry next model on credit/payment errors; stop on auth failures.
-      if (r.status === 401 || r.status === 403) break;
-      if (r.status === 429) {
-        // Shared free-model pools: waiting then trying another free model usually 429s again.
-        const ra = Number(r.headers.get('retry-after'));
-        const waitMs = Number.isFinite(ra) && ra > 0 ? Math.min(Math.max(ra, 2), 30) * 1000 : 2000;
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
-        break;
-      }
-      if (r.status === 402 || r.status >= 500) continue;
-      break;
-    }
-    const j = await r.json().catch(() => ({}));
-    const content = j?.choices?.[0]?.message?.content;
-    if (typeof content === 'string' && content.trim()) {
-      return { ok: true, content, model: String(j?.model || model) };
-    }
-    lastError = 'empty_completion';
-  }
-
-  return { ok: false, error: lastError, detail: lastDetail.slice(0, 400) };
+  const chat = await anthropicChat(env, args.messages, {
+    maxTokens: args.maxTokens || 2048,
+    temperature: args.temperature ?? 0.1,
+    timeoutMs: 90_000,
+  });
+  if (!chat.ok) return { ok: false, error: chat.error, detail: chat.detail };
+  return { ok: true, content: chat.content, model: chat.model };
 }
 
 /**
@@ -321,9 +282,8 @@ export function normalizeInviteParse(parsed, opts = {}) {
  * @param {{ defaultImageUrl?: string | null }} [opts]
  */
 export async function parseInviteText(text, env = process.env, opts = {}) {
-  const key = openRouterKey(env);
-  if (!key) {
-    return { ok: false, error: 'openrouter_not_configured', event: null };
+  if (!anthropicApiKey(env)) {
+    return { ok: false, error: 'anthropic_not_configured', event: null };
   }
   const blob = String(text || '').trim();
   if (!blob) {
@@ -370,9 +330,8 @@ export const INVITE_VISION_MAX_IMAGES = 16;
  * @param {{ defaultImageUrl?: string | null }} [opts]
  */
 export async function parseInviteImages(images, env = process.env, opts = {}) {
-  const key = openRouterKey(env);
-  if (!key) {
-    return { ok: false, error: 'openrouter_not_configured', event: null };
+  if (!anthropicApiKey(env)) {
+    return { ok: false, error: 'anthropic_not_configured', event: null };
   }
   const list = (Array.isArray(images) ? images : [])
     .map((img) => ({

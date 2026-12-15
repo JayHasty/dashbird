@@ -11,6 +11,7 @@ import {
   createRangeCalendar,
   normalizeLocalTime,
 } from './events-filter-ui.js?v=big-events-filter-1';
+import { formatEventCardWhen } from '../lib/event-card-when.js';
 
 const EVENTS_CACHE_KEY = 'events-finder:events';
 const EVENTS_CACHE_MAX_MS = 6 * 60 * 60 * 1000;
@@ -206,10 +207,18 @@ function formatWhen(iso) {
 }
 
 /**
- * @param {string | Date | null | undefined} start
+ * Date-picker days that are still today or later in the dashboard timezone.
+ * @param {unknown} dates
  * @param {string} [timeZone]
- * @returns {{ day: string, minutes: number } | null}
+ * @returns {string[]}
  */
+function upcomingFilterDates(dates, timeZone = 'America/Los_Angeles') {
+  const today = eventLocalDayAndMinutes(new Date(), timeZone)?.day || '';
+  return (Array.isArray(dates) ? dates : [])
+    .map((d) => String(d).slice(0, 10))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && (!today || d >= today));
+}
+
 function eventLocalDayAndMinutes(start, timeZone = 'America/Los_Angeles') {
   if (!start) return null;
   const d = start instanceof Date ? start : new Date(start);
@@ -360,9 +369,13 @@ const SOURCE_LABELS = {
   partiful: 'Partiful',
   secretparty: 'Secret Party',
   telegram: 'Telegram',
+  signal: 'Signal',
   multiverse: 'Multiverse',
   dorkbotsf: 'dorkbotSF',
   coolstuff: 'Cool Happenings',
+  boxshop: 'The Box Shop',
+  'jamie-dewolf': 'The Ruckus Revival',
+  firstthursdays: 'First Thursdays',
   webpage: 'Web page',
   public: 'Web',
 };
@@ -534,7 +547,15 @@ export function mountEventsFinderMobile(root) {
   viewBtn.setAttribute('aria-label', 'Open events map');
   viewBtn.title = 'Open events on a map';
 
-  toolbar.append(filterToggle, viewBtn);
+  const jobsBtn = document.createElement('button');
+  jobsBtn.type = 'button';
+  jobsBtn.className = 'mobile-events__view-toggle';
+  jobsBtn.textContent = 'Jobs';
+  jobsBtn.setAttribute('aria-pressed', 'false');
+  jobsBtn.setAttribute('aria-label', 'Open job watch');
+  jobsBtn.title = 'Open job watch';
+
+  toolbar.append(filterToggle, viewBtn, jobsBtn);
 
   const filterPanel = document.createElement('div');
   filterPanel.className = 'mobile-events__filters';
@@ -1813,6 +1834,12 @@ export function mountEventsFinderMobile(root) {
   /** @type {HTMLElement | null} */
   let mapBackdrop = null;
   /** @type {HTMLElement | null} */
+  let jobsBackdrop = null;
+  /** @type {(() => void) | null} */
+  let jobsStop = null;
+  /** @type {((e: KeyboardEvent) => void) | null} */
+  let jobsKeyHandler = null;
+  /** @type {HTMLElement | null} */
   let mapNoteEl = null;
   /** @type {HTMLElement | null} */
   let mapMountEl = null;
@@ -1866,7 +1893,7 @@ export function mountEventsFinderMobile(root) {
       .split(/\r?\n/)
       .map((line) => line.trim().replace(/\s+/g, ' '))
       .filter(Boolean)
-      .slice(0, 30);
+      .slice(0, 60);
   }
 
   /**
@@ -1918,7 +1945,7 @@ export function mountEventsFinderMobile(root) {
       calendar.setRange(
         filters.dateFrom || null,
         filters.dateTo || null,
-        filters.dates || [],
+        upcomingFilterDates(filters.dates),
       );
       timeInput.value = normalizeLocalTime(filters.earliestLocalTime) || '';
       attendanceChecks.setAttendance(filters.attendance || 'any');
@@ -3008,7 +3035,10 @@ export function mountEventsFinderMobile(root) {
     markersLayer = null;
   }
 
-  function closeMapWindow() {
+  /**
+   * @param {{ skipHistory?: boolean }} [opts]
+   */
+  function closeMapWindow(opts = {}) {
     if (!mapBackdrop) return;
     destroyMapInstance();
     if (mapKeyHandler) {
@@ -3022,7 +3052,95 @@ export function mountEventsFinderMobile(root) {
     viewBtn.classList.remove('mobile-events__view-toggle--on');
     viewBtn.setAttribute('aria-pressed', 'false');
     viewBtn.setAttribute('aria-label', 'Open events map');
-    if (!isMobileNavApplying() && history.state?.overlay === 'map') mobileNavBack();
+    if (!opts.skipHistory && !isMobileNavApplying() && history.state?.overlay === 'map') mobileNavBack();
+  }
+
+  /**
+   * @param {{ skipHistory?: boolean }} [opts]
+   */
+  function closeJobsWindow(opts = {}) {
+    if (!jobsBackdrop) return;
+    if (jobsStop) {
+      jobsStop();
+      jobsStop = null;
+    }
+    if (jobsKeyHandler) {
+      document.removeEventListener('keydown', jobsKeyHandler);
+      jobsKeyHandler = null;
+    }
+    jobsBackdrop.remove();
+    jobsBackdrop = null;
+    jobsBtn.classList.remove('mobile-events__view-toggle--on');
+    jobsBtn.setAttribute('aria-pressed', 'false');
+    jobsBtn.setAttribute('aria-label', 'Open job watch');
+    if (!opts.skipHistory && !isMobileNavApplying() && history.state?.overlay === 'jobs') mobileNavBack();
+  }
+
+  async function openJobsWindow() {
+    if (jobsBackdrop) return;
+    if (mapBackdrop) closeMapWindow({ skipHistory: true });
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'mobile-events__jobs-backdrop';
+    const shell = document.createElement('div');
+    shell.className = 'mobile-events__jobs-window';
+    shell.setAttribute('role', 'dialog');
+    shell.setAttribute('aria-modal', 'true');
+    shell.setAttribute('aria-labelledby', 'mobile-events-jobs-title');
+
+    const bar = document.createElement('div');
+    bar.className = 'events-finder__map-window-bar';
+    const title = document.createElement('h2');
+    title.id = 'mobile-events-jobs-title';
+    title.className = 'events-finder__map-window-title';
+    title.textContent = 'Job watch';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'events-finder__map-window-close';
+    closeBtn.setAttribute('aria-label', 'Close job watch');
+    closeBtn.title = 'Close';
+    closeBtn.innerHTML =
+      '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M4 4l8 8M12 4l-8 8"/></svg>';
+    bar.append(title, closeBtn);
+
+    const mount = document.createElement('div');
+    mount.className = 'mobile-events__jobs-mount';
+
+    shell.append(bar, mount);
+    backdrop.append(shell);
+    document.body.append(backdrop);
+
+    jobsBackdrop = backdrop;
+    jobsBtn.classList.add('mobile-events__view-toggle--on');
+    jobsBtn.setAttribute('aria-pressed', 'true');
+    jobsBtn.setAttribute('aria-label', 'Close job watch');
+
+    closeBtn.addEventListener('click', () => closeJobsWindow());
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeJobsWindow();
+    });
+    jobsKeyHandler = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeJobsWindow();
+      }
+    };
+    document.addEventListener('keydown', jobsKeyHandler);
+
+    if (!isMobileNavApplying()) {
+      if (history.state?.overlay === 'map') {
+        history.replaceState(
+          { ...history.state, dashbirdMobile: true, tab: 'events', pane: 'list', overlay: 'jobs' },
+          '',
+        );
+      } else {
+        pushMobileNav({ tab: 'events', pane: 'list', overlay: 'jobs' });
+      }
+    }
+
+    const { mountJobWatch } = await import('./job-watch.js?v=devnotes-20261113');
+    if (jobsBackdrop !== backdrop) return;
+    jobsStop = mountJobWatch(mount) || null;
   }
 
   function openMapWindow() {
@@ -3087,7 +3205,14 @@ export function mountEventsFinderMobile(root) {
     };
     document.addEventListener('keydown', mapKeyHandler);
     if (!isMobileNavApplying()) {
-      pushMobileNav({ tab: 'events', pane: 'list', overlay: 'map' });
+      if (history.state?.overlay === 'jobs') {
+        history.replaceState(
+          { ...history.state, dashbirdMobile: true, tab: 'events', pane: 'list', overlay: 'map' },
+          '',
+        );
+      } else {
+        pushMobileNav({ tab: 'events', pane: 'list', overlay: 'map' });
+      }
     }
     void syncMap(lastFilteredEvents, lastEventsPayload);
   }
@@ -3345,7 +3470,7 @@ export function mountEventsFinderMobile(root) {
       // Map pin: title → when → where → city/distance (scan hierarchy).
       const whenEl = document.createElement('p');
       whenEl.className = 'mobile-events__when';
-      whenEl.textContent = formatWhen(ev.start);
+      whenEl.textContent = formatEventCardWhen(ev);
       bodyBits.push(whenEl);
 
       const placeEl = document.createElement('p');
@@ -3366,7 +3491,7 @@ export function mountEventsFinderMobile(root) {
     } else {
       const meta = document.createElement('p');
       meta.className = 'mobile-events__meta';
-      const bits = [formatWhen(ev.start)];
+      const bits = [formatEventCardWhen(ev)];
       if (place) bits.push(place);
       if (ev.online || ev.isOnline) bits.push('Online');
       else if (ev.city) bits.push(String(ev.city));
@@ -3526,9 +3651,7 @@ export function mountEventsFinderMobile(root) {
     const selected = new Set(cityChecks.getSelected().map((c) => c.toLowerCase()));
     const allChecked = selected.size === 0 || selected.size === available.length;
     const dateRange = calendar.getRange();
-    const selectedDates = new Set(
-      Array.isArray(dateRange.dates) ? dateRange.dates.map(String) : [],
-    );
+    const selectedDates = new Set(upcomingFilterDates(dateRange.dates));
     const earliest = normalizeLocalTime(timeInput.value);
     const earliestMins = earliest
       ? (() => {
@@ -3613,7 +3736,15 @@ export function mountEventsFinderMobile(root) {
 
   viewBtn.addEventListener('click', () => {
     if (mapBackdrop) closeMapWindow();
-    else openMapWindow();
+    else {
+      if (jobsBackdrop) closeJobsWindow({ skipHistory: true });
+      openMapWindow();
+    }
+  });
+
+  jobsBtn.addEventListener('click', () => {
+    if (jobsBackdrop) closeJobsWindow();
+    else void openJobsWindow();
   });
 
   zipInput.addEventListener('change', () => scheduleFilterAutosave({ reload: true }));
@@ -3701,6 +3832,7 @@ export function mountEventsFinderMobile(root) {
     const s = e.detail;
     if (!s || s.tab !== 'events') return;
     if (mapBackdrop && s.overlay !== 'map') closeMapWindow();
+    if (jobsBackdrop && s.overlay !== 'jobs') closeJobsWindow();
     if (s.overlay === 'filters') {
       filterPanel.hidden = true;
       filterToggle.setAttribute('aria-expanded', 'false');

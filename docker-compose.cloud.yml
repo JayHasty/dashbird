@@ -27,10 +27,16 @@ services:
       - ./deploy/Caddyfile.cloud:/etc/caddy/Caddyfile:ro
       # Static portfolio (npm run build:deploy from portfolio/products/website)
       - ./deploy/jayhasty-site:/srv/jayhasty:ro
+      - ./deploy/blueskynav-site:/srv/blueskynav:ro
+      - ./deploy/makeitrain-site:/srv/makeitrain:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
       dashboard:
+        condition: service_started
+      minipilot:
+        condition: service_started
+      blueskynav-pin:
         condition: service_started
 
   dashboard:
@@ -55,6 +61,8 @@ services:
       FACEBOOK_EVENTS_MAX_CHARGE_USD: ${FACEBOOK_EVENTS_MAX_CHARGE_USD:-1.25}
       TOOL_LIBRARY_SCREENSHOT: ${TOOL_LIBRARY_SCREENSHOT:-0}
       VIKUNJA_BASE_URL: ${VIKUNJA_BASE_URL:-http://vikunja:3456}
+      SIGNAL_CLI_URL: http://signal:8080
+      SIGNAL_EVENTS_ENABLED: ${SIGNAL_EVENTS_ENABLED:-1}
       DASHBOARD_BASIC_AUTH_USER: ${DASHBOARD_BASIC_AUTH_USER:?Set DASHBOARD_BASIC_AUTH_USER in .env}
       DASHBOARD_BASIC_AUTH_HASH: ${DASHBOARD_BASIC_AUTH_HASH:?Set DASHBOARD_BASIC_AUTH_HASH in .env}
       DASHBOARD_TRUSTED_DEVICE_SECRET: ${DASHBOARD_TRUSTED_DEVICE_SECRET:?Set DASHBOARD_TRUSTED_DEVICE_SECRET in .env}
@@ -68,6 +76,42 @@ services:
     depends_on:
       vikunja:
         condition: service_started
+      signal:
+        condition: service_started
+
+  signal:
+    image: bbernhard/signal-cli-rest-api:latest
+    restart: unless-stopped
+    environment:
+      MODE: json-rpc
+    volumes:
+      - ./data/signal-cli:/home/.local/share/signal-cli
+    expose:
+      - "8080"
+
+  blueskynav-pin:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    command: ["python", "-u", "/app/pin-resolve.py"]
+    volumes:
+      - ./deploy/blueskynav-site/pin-resolve.py:/app/pin-resolve.py:ro
+    expose:
+      - "8791"
+
+  minipilot:
+    image: node:22-alpine
+    restart: unless-stopped
+    command: ["node", "/opt/minipilot/public-server.js"]
+    environment:
+      PORT: "8787"
+      LIVE_DIR: /opt/minipilot
+      SNAPSHOT_PATH: /data/snapshot.json
+      MINIPILOT_INGEST_TOKEN: ${MINIPILOT_INGEST_TOKEN:-}
+    volumes:
+      - /opt/minipilot-live:/opt/minipilot:ro
+      - minipilot_data:/data
+    expose:
+      - "8787"
 
   vikunja:
     image: vikunja/vikunja:latest
@@ -86,3 +130,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  minipilot_data:

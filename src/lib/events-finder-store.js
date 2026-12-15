@@ -133,12 +133,138 @@ export function stripWeekdayFromTitleKey(titleKey) {
     .trim();
 }
 
+/** Promo words are decorations only when punctuation marks them off (`NEW!`, `Last Call:`). */
+const LISTING_PROMO_MARKED =
+  /^\s*(?:new|last call|just added|reminder|updated|tonight|tomorrow|rsvp)\s*[!:]/i;
+
+/** Source / commerce words appended by a second scrape (`· Luma`, `- Tickets`). */
+const LISTING_TRAILING_DECORATION =
+  /\s+(?:tickets|ticket|rsvp|luma|partiful|eventbrite)$/;
+
+/** Leading "Aug 6th …" stamps left over from a newsletter subject. */
+const LISTING_LEADING_DATE_STAMP =
+  /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?\s+(.+)$/;
+
 /**
- * Stable series identity: same Meetup group (or source+venue) + weekday-stripped title.
- * @param {object} event
+ * Title key for listing collapse. Same real-world name after case/punct folding,
+ * clock times, and source decorations (`· Luma`, `NEW!`, `- Tickets`).
+ * @param {unknown} title
+ * @returns {string}
+ */
+export function eventListingTitleKey(title) {
+  const raw = String(title || '').trim();
+  let s = normalizeEventTitleKey(raw);
+  if (!s) return '';
+  s = s.replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  if (LISTING_PROMO_MARKED.test(raw)) {
+    const stripped = s.replace(/^(?:new|last call|just added|reminder|updated|tonight|tomorrow|rsvp)\s+/, '').trim();
+    if (stripped.length >= 8) s = stripped;
+  }
+  const dateStamp = s.match(LISTING_LEADING_DATE_STAMP);
+  if (dateStamp && dateStamp[1].length >= 12) s = dateStamp[1];
+  let guard = 0;
+  while (s && guard++ < 4) {
+    const next = s.replace(LISTING_TRAILING_DECORATION, '').trim();
+    if (!next || next === s) break;
+    s = next;
+  }
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+/** Tracking params that must not split one event URL into two keys. */
+const LISTING_TRACKING_PARAM =
+  /^(?:utm_|fbclid$|gclid$|mc_|mc_eid$|mibextid$|ref$|ref_|fb_action_ids$|isk$|lc$|aff$|_hsenc$|_hsmi$|si$|igshid$|fb_source$|feature$|_ga$|_gl$|gtm$|yclid$|msclkid$|twclid$)/i;
+
+/**
+ * Canonical http(s) URL for listing collapse.
+ * Null for empty, non-http, and shared calendars/hubs (one URL, many events).
+ * @param {unknown} url
  * @returns {string | null}
  */
-export function eventSeriesDedupeKey(event) {
+export function canonicalEventUrlKey(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return null;
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  u.hash = '';
+  u.hostname = u.hostname.replace(/^www\./i, '').toLowerCase();
+  for (const key of [...u.searchParams.keys()]) {
+    if (LISTING_TRACKING_PARAM.test(key)) u.searchParams.delete(key);
+  }
+  const params = [...u.searchParams.entries()].sort(
+    (a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]),
+  );
+  u.search = '';
+  for (const [key, value] of params) u.searchParams.append(key, value);
+  // One Secret Party subdomain is one party; invite codes are the same event.
+  if (u.hostname.endsWith('.secretparty.io')) {
+    return `https://${u.hostname}`;
+  }
+  const path = u.pathname.replace(/\/+$/, '') || '';
+  const query = u.searchParams.toString();
+  const key = `${u.protocol}//${u.hostname}${path}${query ? `?${query}` : ''}`.toLowerCase();
+  if (isSharedEventListingUrl(key)) return null;
+  return key.slice(0, 500);
+}
+
+/**
+ * Listing / hub pages. Same URL here does not mean the same event.
+ * @param {string} key
+ * @returns {boolean}
+ */
+function isSharedEventListingUrl(key) {
+  let u;
+  try {
+    u = new URL(key);
+  } catch {
+    return true;
+  }
+  const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+  const path = (u.pathname || '').replace(/\/+$/, '') || '/';
+
+  if (host === 'mailchi.mp') return true;
+  if (host === 'bonobonetwork.com' || host.endsWith('.bonobonetwork.com')) {
+    return path === '/' || path === '/apply' || path === '/events';
+  }
+  if (host === 'themultiverse.school') {
+    if (path === '/calendar' && (u.searchParams.has('uid') || u.searchParams.has('event'))) {
+      return false;
+    }
+    return path === '/' || path === '/calendar' || path === '/classes';
+  }
+  if (host === 'dorkbotsf.org') {
+    if (path.startsWith('/archive/') && path !== '/archive') return false;
+    return path === '/' || path === '/calendar.html' || path === '/maillist.html';
+  }
+  if (host === 'meetup.com') {
+    if (/^\/[^/]+$/.test(path)) return true;
+    if (/^\/[^/]+\/events$/.test(path)) return true;
+    return false;
+  }
+  if (host === 'lu.ma' || host === 'luma.com') {
+    if (path.startsWith('/event/') || path.startsWith('/e/')) return false;
+    if (path.startsWith('/@')) return true;
+    return path === '/';
+  }
+  if (host === 'fuckupnights.com' || host.endsWith('.fuckupnights.com')) {
+    return path === '/' || path === '/events' || path === '/city-license';
+  }
+  return path === '/' || path === '/events' || path === '/calendar' || path === '/calendar.html';
+}
+
+/**
+ * Stable series identity: same Meetup group (or source+venue) + weekday-stripped title.
+ * Pass `{ groupOnly: true }` to ignore venue/city — a shared room is not a series.
+ * @param {object} event
+ * @param {{ groupOnly?: boolean }} [opts]
+ * @returns {string | null}
+ */
+export function eventSeriesDedupeKey(event, opts = {}) {
   const titleKey = stripWeekdayFromTitleKey(
     normalizeEventTitleKey(/** @type {{ title?: unknown }} */ (event)?.title),
   );
@@ -170,7 +296,7 @@ export function eventSeriesDedupeKey(event) {
     }
   }
 
-  if (!group) {
+  if (!group && !opts.groupOnly) {
     const venue = normalizeEventTitleKey(
       /** @type {{ venue?: unknown, location?: unknown }} */ (event)?.venue
         || /** @type {{ location?: unknown }} */ (event)?.location
@@ -237,6 +363,10 @@ const SOURCE_PREF = {
   multiverse: 4,
   dorkbotsf: 4,
   coolstuff: 3,
+  signal: 3,
+  boxshop: 4,
+  'jamie-dewolf': 4,
+  firstthursdays: 4,
   webpage: 3,
   secretparty: 3,
   gmail: 1,
@@ -248,6 +378,7 @@ const SOURCE_PREF = {
  */
 function eventRichnessScore(event) {
   let score = 0;
+  if (toIsoOrNull(event?.start)) score += 2;
   if (event?.city) score += 2;
   if (Number.isFinite(Number(event?.lat)) && Number.isFinite(Number(event?.lon))) score += 3;
   if (event?.venue || event?.location) score += 2;
@@ -263,23 +394,21 @@ function eventRichnessScore(event) {
 }
 
 /**
- * Keep one event per matching name + local calendar date.
- * Prefer the listing with the higher ticket price; otherwise richer / more canonical.
- * Events missing a title or start date are left alone (cannot pair on both).
+ * Keep one card per real-world event:
+ * same listing title on the same local day, or the same canonical event URL
+ * with that same title (decorations and tracking params ignored).
+ * Prefer the higher ticket price, otherwise the richer listing.
+ * Events that only share a venue stay separate. Missing title or start
+ * still pass through the day pass; a shared canonical URL can pair them.
  * @param {object[]} events
  * @param {{ timeZone?: string }} [opts]
- * @returns {{ events: object[], removed: number }}
+ * @returns {{ events: object[], removed: number, removedSameDay: number, removedByUrl: number, removedSeries: number }}
  */
 export function dedupeEventsByNameAndDate(events, opts = {}) {
   const list = Array.isArray(events) ? events : [];
   const timeZone =
     String(opts.timeZone || process.env.WEATHER_TIME_ZONE || 'America/Los_Angeles').trim()
     || 'America/Los_Angeles';
-
-  /** @type {Map<string, object>} */
-  const winners = new Map();
-  /** @type {object[]} */
-  const passthrough = [];
 
   /**
    * @param {object} a
@@ -295,51 +424,92 @@ export function dedupeEventsByNameAndDate(events, opts = {}) {
     return eventRichnessScore(b) > eventRichnessScore(a);
   }
 
-  for (const event of list) {
-    if (!event || typeof event !== 'object') continue;
-    const key = eventNameDateDedupeKey(event, timeZone);
-    if (!key) {
-      passthrough.push(event);
-      continue;
+  /**
+   * @param {object} prev
+   * @param {object} event
+   * @returns {object}
+   */
+  function mergePreferred(prev, event) {
+    const keep = shouldPrefer(prev, event) ? event : prev;
+    const drop = keep === event ? prev : event;
+    const keepId = String(keep.id || '').trim();
+    /** @type {string[]} */
+    const ids = [];
+    const push = (value) => {
+      const s = String(value || '').trim();
+      if (!s || s === keepId || ids.includes(s)) return;
+      ids.push(s);
+    };
+    for (const ev of [keep, drop]) {
+      const dupes = Array.isArray(ev?.duplicateIds) ? ev.duplicateIds : [];
+      for (const d of dupes) push(d);
+      push(ev?.id);
     }
-    const prev = winners.get(key);
-    if (!prev) {
-      winners.set(key, event);
-      continue;
-    }
-    if (shouldPrefer(prev, event)) {
-      const dupes = Array.isArray(prev.duplicateIds) ? prev.duplicateIds : [];
-      const kept = {
-        ...event,
-        duplicateIds: [...dupes, String(prev.id || '')].filter(Boolean),
-      };
-      winners.set(key, kept);
-    } else {
-      const dupes = Array.isArray(prev.duplicateIds) ? prev.duplicateIds : [];
-      const id = String(event.id || '').trim();
-      winners.set(key, {
-        ...prev,
-        duplicateIds: id && !dupes.includes(id) ? [...dupes, id] : dupes,
-      });
-    }
+    return ids.length ? { ...keep, duplicateIds: ids } : { ...keep };
   }
 
-  const deduped = [...winners.values(), ...passthrough];
-  const removedSameDay = Math.max(0, list.length - deduped.length);
+  /**
+   * @param {object[]} input
+   * @param {(event: object) => string | null} keyFn
+   * @returns {{ events: object[], removed: number }}
+   */
+  function collapseByKey(input, keyFn) {
+    /** @type {Map<string, object>} */
+    const winners = new Map();
+    /** @type {object[]} */
+    const passthrough = [];
+    let seen = 0;
+    for (const event of input) {
+      if (!event || typeof event !== 'object') continue;
+      seen += 1;
+      const key = keyFn(event);
+      if (!key) {
+        passthrough.push(event);
+        continue;
+      }
+      const prev = winners.get(key);
+      if (!prev) {
+        winners.set(key, event);
+        continue;
+      }
+      winners.set(key, mergePreferred(prev, event));
+    }
+    const out = [...winners.values(), ...passthrough];
+    return { events: out, removed: Math.max(0, seen - out.length) };
+  }
 
-  // Second pass: same group + weekday-stripped title → keep soonest occurrence only.
-  // Fixes recurring Meetup series like "Saturday Night Networking" vs "Sunday Night Networking".
-  const series = collapseRecurringSeriesEvents(deduped);
+  const sameDay = collapseByKey(list, (event) => {
+    const name = eventListingTitleKey(/** @type {{ title?: unknown }} */ (event).title);
+    const date = eventLocalDateKey(/** @type {{ start?: unknown }} */ (event).start, timeZone);
+    if (!name || !date) return null;
+    return `${name}|${date}`;
+  });
+
+  // Same event page, even when one copy is undated or the title gained a source suffix.
+  // Distinct titles on a shared URL (a class day, a city on a tour page) stay apart,
+  // and hub/calendar URLs are not keys at all.
+  const byUrl = collapseByKey(sameDay.events, (event) => {
+    const url = canonicalEventUrlKey(/** @type {{ url?: unknown }} */ (event).url);
+    const name = eventListingTitleKey(/** @type {{ title?: unknown }} */ (event).title);
+    if (!url || !name) return null;
+    return `${url}|${name}`;
+  });
+
+  // Real Meetup/Luma group + weekday-stripped title → soonest occurrence only.
+  // A shared venue is not a series: different nights at one room stay listed.
+  const series = collapseRecurringSeriesEvents(byUrl.events);
   return {
     events: series.events,
-    removed: removedSameDay + series.removed,
-    removedSameDay,
+    removed: sameDay.removed + byUrl.removed + series.removed,
+    removedSameDay: sameDay.removed,
+    removedByUrl: byUrl.removed,
     removedSeries: series.removed,
   };
 }
 
 /**
- * Keep the soonest upcoming event per series key (group + title without weekday).
+ * Keep the soonest upcoming event per Meetup/Luma group + weekday-stripped title.
+ * A shared venue or city does not collapse separate nights.
  * @param {object[]} events
  * @returns {{ events: object[], removed: number }}
  */
@@ -361,7 +531,7 @@ export function collapseRecurringSeriesEvents(events) {
 
   for (const event of list) {
     if (!event || typeof event !== 'object') continue;
-    const key = eventSeriesDedupeKey(event);
+    const key = eventSeriesDedupeKey(event, { groupOnly: true });
     if (!key) {
       passthrough.push(event);
       continue;

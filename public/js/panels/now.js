@@ -3,9 +3,11 @@
  * and one speech bubble when something is missing.
  * @param {HTMLElement | null} root
  */
-export function mountNow(root) {
+export function mountNow(root, opts = {}) {
   if (!root) return;
   root.replaceChildren();
+  const deviceMode = opts.device === 'phone' ? 'phone' : 'computer';
+  let amboOn = false;
 
   const wrap = document.createElement('div');
   wrap.className = 'now-app';
@@ -16,8 +18,8 @@ export function mountNow(root) {
   const captureInput = document.createElement('input');
   captureInput.className = 'now-capture__input';
   captureInput.type = 'text';
-  captureInput.placeholder = 'Tell me what needs doing';
-  captureInput.setAttribute('aria-label', 'Capture a note');
+  captureInput.placeholder = 'Answer, or a task, a value, or a number';
+  captureInput.setAttribute('aria-label', 'Tell the project manager');
   const captureBtn = document.createElement('button');
   captureBtn.type = 'submit';
   captureBtn.className = 'now-btn';
@@ -25,7 +27,46 @@ export function mountNow(root) {
   captureForm.append(captureInput, captureBtn);
   const body = document.createElement('div');
   body.className = 'now-body';
-  wrap.append(brief, captureForm, body);
+  const tools = document.createElement('div');
+  tools.className = 'now-tools';
+  const incomeBtn = document.createElement('button');
+  incomeBtn.type = 'button';
+  incomeBtn.className = 'now-btn now-btn--tiny';
+  incomeBtn.textContent = 'Income';
+  const orderBtn = document.createElement('button');
+  orderBtn.type = 'button';
+  orderBtn.className = 'now-btn now-btn--tiny now-btn--quiet';
+  orderBtn.textContent = 'How the order works';
+  tools.append(incomeBtn, orderBtn);
+  const amboBtn = document.createElement('button');
+  amboBtn.type = 'button';
+  amboBtn.className = 'now-btn now-btn--tiny now-btn--quiet';
+  amboBtn.textContent = 'Ambo';
+  const ideasBtn = document.createElement('button');
+  ideasBtn.type = 'button';
+  ideasBtn.className = 'now-btn now-btn--tiny now-btn--quiet';
+  ideasBtn.textContent = 'Ideas';
+  tools.append(amboBtn, ideasBtn);
+  /** @type {'income' | 'tree' | 'ideas' | ''} */
+  let extra = '';
+  incomeBtn.addEventListener('click', () => {
+    extra = extra === 'income' ? '' : 'income';
+    render();
+  });
+  orderBtn.addEventListener('click', () => {
+    extra = extra === 'tree' ? '' : 'tree';
+    render();
+  });
+  amboBtn.addEventListener('click', () => {
+    amboOn = !amboOn;
+    extra = '';
+    void load();
+  });
+  ideasBtn.addEventListener('click', () => {
+    extra = extra === 'ideas' ? '' : 'ideas';
+    render();
+  });
+  wrap.append(brief, body);
   root.append(wrap);
 
   /** @type {Record<string, unknown> | null} */
@@ -45,7 +86,7 @@ export function mountNow(root) {
     if (!note) return;
     captureInput.value = '';
     openId = null;
-    void post('/api/now/inbox', { note });
+    void post('/api/now/say', { text: note });
   });
 
   function render() {
@@ -58,6 +99,17 @@ export function mountNow(root) {
       body.append(p);
       return;
     }
+    const pace = Number(data.finance?.pace);
+    incomeBtn.textContent = pace ? `Income · $${pace.toLocaleString('en-US')}` : 'Income';
+    amboBtn.classList.toggle('now-btn--quiet', !amboOn);
+    ideasBtn.classList.toggle('now-btn--quiet', extra !== 'ideas');
+    body.append(renderContext());
+    if (extra === 'ideas') {
+      body.append(renderIdeas());
+      schedulePoll();
+      return;
+    }
+    body.append(renderExtra());
     body.append(renderBoard());
     body.append(renderGoals());
     schedulePoll();
@@ -68,24 +120,31 @@ export function mountNow(root) {
     const face = document.createElement('div');
     face.className = 'now-pm__face-wrap';
     face.setAttribute('role', 'img');
-    face.setAttribute('aria-label', 'Project manager');
+    face.setAttribute('aria-label', 'Steampunk space robot');
     face.append(pmFace());
     const bubble = document.createElement('div');
     bubble.className = 'now-pm__bubble';
     const say = document.createElement('p');
     say.className = 'now-pm__say';
+    const stack = document.createElement('div');
+    stack.className = 'now-talk__stack';
+    const finish = () => {
+      stack.append(bubble, captureForm, tools);
+      brief.append(face, stack);
+    };
     if (!data) {
       say.textContent = 'Pulling the board.';
       bubble.append(say);
-      brief.append(face, bubble);
+      finish();
       return;
     }
     const ask = nextAsk();
-    say.textContent = ask.text;
+    say.textContent = withDrop(ask.text);
     bubble.append(say);
     if (ask.kind === 'ask') bubble.append(replyForm(ask));
+    if (ask.kind === 'approve') bubble.append(approveActions(ask));
     if (ask.kind === 'ready') bubble.append(readyActions(ask.item));
-    brief.append(face, bubble);
+    finish();
     const key = ask.kind === 'ask' ? String(ask.question.id) : ask.kind;
     if (key !== spokeKey && ask.kind === 'ask') {
       spokeKey = key;
@@ -94,6 +153,152 @@ export function mountNow(root) {
     } else if (ask.kind !== 'ask') {
       spokeKey = key;
     }
+  }
+
+  function renderExtra() {
+    if (extra === 'income') return renderIncome();
+    if (extra === 'tree') return renderTree();
+    return document.createElement('span');
+  }
+
+  function renderContext() {
+    const box = document.createElement('div');
+    box.className = 'now-context';
+    if (data.context?.line) {
+      const line = document.createElement('p');
+      line.className = 'now-muted';
+      line.textContent = String(data.context.line);
+      box.append(line);
+    }
+    if (data.nudge) {
+      const nudge = document.createElement('p');
+      nudge.className = 'now-nudge';
+      nudge.textContent = String(data.nudge);
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'now-btn now-btn--tiny';
+      open.textContent = 'Open ideas';
+      open.addEventListener('click', () => {
+        extra = 'ideas';
+        render();
+      });
+      box.append(nudge, open);
+    }
+    return box;
+  }
+
+  function renderIdeas() {
+    const panel = document.createElement('form');
+    panel.className = 'now-extra';
+    const intro = document.createElement('p');
+    intro.className = 'now-muted';
+    intro.textContent = 'Ideas live here, off the board. Write the go/no-go rule and what you want as a founder. This opens on its own when the year is short of the money floor.';
+    panel.append(intro);
+    const ideas = Array.isArray(data.incubator) ? data.incubator : [];
+    if (!ideas.length) {
+      const empty = document.createElement('p');
+      empty.textContent = 'No ideas parked here yet.';
+      panel.append(empty);
+    }
+    const drafts = ideas.map((idea) => ({ ...idea }));
+    for (const idea of drafts) {
+      const block = document.createElement('section');
+      block.className = 'now-block';
+      const title = document.createElement('p');
+      title.className = 'now-title';
+      title.textContent = String(idea.title || 'Idea');
+      const go = document.createElement('textarea');
+      go.rows = 2;
+      go.placeholder = 'Go / no-go';
+      go.value = String(idea.goNoGo || '');
+      go.addEventListener('input', () => { idea.goNoGo = go.value; });
+      const founder = document.createElement('textarea');
+      founder.rows = 2;
+      founder.placeholder = 'Founder preferences';
+      founder.value = String(idea.founderNotes || '');
+      founder.addEventListener('input', () => { idea.founderNotes = founder.value; });
+      block.append(title, go, founder);
+      panel.append(block);
+    }
+    const save = document.createElement('button');
+    save.type = 'submit';
+    save.className = 'now-btn now-btn--tiny';
+    save.textContent = 'Save ideas';
+    panel.append(save);
+    panel.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void postPut('/api/now', { incubator: drafts });
+    });
+    return panel;
+  }
+
+  function renderIncome() {
+    const panel = document.createElement('section');
+    panel.className = 'now-extra';
+    const finance = data.finance || {};
+    const title = document.createElement('h3');
+    title.className = 'now-kicker';
+    title.textContent = `Income ${finance.year || ''}`.trim();
+    panel.append(title);
+    const lines = [
+      ['Received so far', money(finance.received)],
+      ['Pace for the year', money(finance.pace)],
+      ['Target', finance.target == null ? 'Not set' : money(finance.target)],
+      ['Gap at this pace', finance.gap == null ? '' : money(finance.gap)],
+      ['Named money in', money(finance.incoming)],
+      ['Named money out', money(finance.outgoing)],
+    ];
+    for (const [label, value] of lines) {
+      if (!value) continue;
+      const row = document.createElement('p');
+      row.className = 'now-extra__line';
+      row.textContent = `${label}: ${value}`;
+      panel.append(row);
+    }
+    const note = document.createElement('p');
+    note.className = 'now-muted';
+    note.textContent = 'Pace is what this year totals if money already received keeps arriving at the same rate. Named amounts are only dollars written on a sitting or told to me.';
+    panel.append(note);
+    for (const line of finance.lines || []) {
+      const row = document.createElement('p');
+      row.className = 'now-extra__line';
+      const way = line.direction === 'out' ? 'out' : line.direction === 'in' ? 'in' : 'at stake';
+      row.textContent = `${line.label}: ${money(line.amount)} ${way}${line.timeline ? ` · ${line.timeline}` : ''}`;
+      panel.append(row);
+    }
+    return panel;
+  }
+
+  function renderTree() {
+    const panel = document.createElement('section');
+    panel.className = 'now-extra';
+    const title = document.createElement('h3');
+    title.className = 'now-kicker';
+    title.textContent = 'Decision tree';
+    panel.append(title);
+    const list = document.createElement('ol');
+    list.className = 'now-tree';
+    for (const line of String(data.tree || '').split('\n').filter(Boolean)) {
+      const item = document.createElement('li');
+      item.textContent = line;
+      list.append(item);
+    }
+    panel.append(list);
+    const dims = document.createElement('p');
+    dims.className = 'now-muted';
+    const weights = (data.values?.dimensions || []).map((row) => `${row.label} ${row.weight}`).join(' · ');
+    dims.textContent = weights;
+    panel.append(dims);
+    return panel;
+  }
+
+  /**
+   * @param {unknown} value
+   */
+  function money(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '';
+    return `$${Math.round(n).toLocaleString('en-US')}`;
   }
 
   function renderBoard() {
@@ -125,7 +330,7 @@ export function mountNow(root) {
     } else {
       const empty = document.createElement('p');
       empty.className = 'now-muted';
-      empty.textContent = 'Nothing nominated yet.';
+      empty.textContent = data.context?.ambo ? 'Nothing tagged Ambo.' : 'Nothing you can do from here.';
       slot.append(empty);
     }
     board.append(slot);
@@ -162,7 +367,13 @@ export function mountNow(root) {
     const block = document.createElement('div');
     block.className = 'now-block';
     block.append(parentRow(parent, opts));
-    for (const step of stepsOf(parent)) block.append(stepRow(step));
+    const steps = stepsOf(parent);
+    let markedNext = false;
+    for (const step of steps) {
+      const next = !markedNext && !step.done;
+      if (next) markedNext = true;
+      block.append(stepRow(step, parent, next));
+    }
     if (openId === parent.id) block.append(details(parent));
     return block;
   }
@@ -211,11 +422,17 @@ export function mountNow(root) {
       when.append(document.createTextNode(' '), start);
     }
     row.append(mark, title, who, when);
-    if (opts.primary && opts.reason) {
+    if (opts.reason) {
       const why = document.createElement('p');
       why.className = 'now-why';
       why.textContent = String(opts.reason);
       row.append(why);
+    }
+    if (parent.mailStatus) {
+      const mail = document.createElement('p');
+      mail.className = 'now-why';
+      mail.textContent = String(parent.mailStatus);
+      row.append(mail);
     }
     return row;
   }
@@ -223,7 +440,7 @@ export function mountNow(root) {
   /**
    * @param {Record<string, unknown>} step
    */
-  function stepRow(step) {
+  function stepRow(step, parent, next) {
     const row = document.createElement('div');
     row.className = 'now-row now-row--step';
     const mark = document.createElement('span');
@@ -231,12 +448,31 @@ export function mountNow(root) {
     mark.textContent = step.done ? '✓' : '·';
     const title = document.createElement('span');
     title.className = 'now-step-title';
-    title.textContent = String(step.text || '');
+    title.textContent = next ? `Next: ${step.text || ''}` : String(step.text || '');
     const who = document.createElement('span');
     const agent = step.who === 'agent';
     who.className = agent ? 'now-who now-who--agent' : 'now-who';
-    who.textContent = agent ? "I'll do this" : 'You';
+    if (agent && step.approval === 'waiting') who.textContent = 'Needs approval';
+    else if (agent && step.done) who.textContent = 'Done';
+    else who.textContent = agent ? "I'll do this" : 'You';
+    if (parent && agent && step.approval === 'waiting') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'now-btn now-btn--tiny';
+      btn.textContent = 'Approve';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void post('/api/now/approve', { parentId: parent.id, stepId: step.id });
+      });
+      who.append(document.createTextNode(' '), btn);
+    }
     row.append(mark, title, who);
+    if (step.result) {
+      const note = document.createElement('p');
+      note.className = 'now-why';
+      note.textContent = String(step.result);
+      row.append(note);
+    }
     return row;
   }
 
@@ -330,6 +566,15 @@ export function mountNow(root) {
     ownerLab.append(owner);
     form.append(ownerLab);
     fields.owner = owner;
+    const noteLab = document.createElement('label');
+    noteLab.className = 'now-field';
+    noteLab.textContent = 'Notes for you and the agent';
+    const note = document.createElement('textarea');
+    note.rows = 3;
+    note.value = String(parent.note || '');
+    noteLab.append(note);
+    form.append(noteLab);
+    fields.note = note;
 
     const actions = document.createElement('div');
     actions.className = 'now-actions';
@@ -572,6 +817,42 @@ export function mountNow(root) {
     return actions;
   }
 
+  /**
+   * @param {{ parent: Record<string, unknown>, step: Record<string, unknown> }} ask
+   */
+  function approveActions(ask) {
+    const actions = document.createElement('div');
+    actions.className = 'now-actions';
+    const approve = document.createElement('button');
+    approve.type = 'button';
+    approve.className = 'now-btn now-btn--tiny';
+    approve.textContent = 'Approve';
+    approve.addEventListener('click', () => {
+      void post('/api/now/approve', { parentId: ask.parent.id, stepId: ask.step.id });
+    });
+    actions.append(approve);
+    return actions;
+  }
+
+  function firstApproval() {
+    for (const parent of data.parents || []) {
+      for (const step of stepsOf(parent)) {
+        if (step.who === 'agent' && step.approval === 'waiting' && !step.done) return { parent, step };
+      }
+    }
+    return null;
+  }
+
+  function withDrop(text) {
+    const heard = data?.values?.heard;
+    if (heard?.kind !== 'drop' || !heard.reply) return text;
+    const age = Date.now() - Date.parse(String(heard.at || ''));
+    if (!Number.isFinite(age) || age > 15 * 60 * 1000) return text;
+    const reply = String(heard.reply);
+    if (String(text || '').startsWith(reply)) return text;
+    return `${reply} ${text}`;
+  }
+
   function nextAsk() {
     const inbox = Array.isArray(data.inbox) ? data.inbox : [];
     const sorting = inbox.find((item) => item.status === 'sorting');
@@ -601,6 +882,15 @@ export function mountNow(root) {
     }
     const ready = inbox.find((item) => item.status === 'ready');
     if (ready) return { kind: 'ready', item: ready, text: readyLine(ready) };
+    const waiting = firstApproval();
+    if (waiting) {
+      return {
+        kind: 'approve',
+        parent: waiting.parent,
+        step: waiting.step,
+        text: `I can do this: ${waiting.step.text}. Approve it and I will run it.`,
+      };
+    }
     const failed = inbox.find((item) => item.error);
     if (failed) return { kind: 'error', text: `I couldn't finish lining up “${failed.note}”. ${failed.error}` };
     return { kind: 'status', text: statusLine() };
@@ -643,8 +933,9 @@ export function mountNow(root) {
       return 'The board is clear. Tell me what needs doing and I will line up the tasks.';
     }
     const parts = [];
+    if (data.values?.heard?.reply) parts.push(String(data.values.heard.reply));
     if (now) {
-      const why = plainWhy(rank.now.reason);
+      const why = plainWhy(rank.now.reason) || String(rank.now.reason || '');
       parts.push(`${rowTitle(now)} is the sitting${why ? ` — ${why}` : ''}.`);
     }
     const names = queue.map((row) => parentById(row.parentId)).filter(Boolean).map(rowTitle);
@@ -793,7 +1084,7 @@ export function mountNow(root) {
   }
 
   async function load() {
-    const response = await fetch('/api/now', { cache: 'no-store' });
+    const response = await fetch(`/api/now?device=${deviceMode}&ambo=${amboOn ? '1' : '0'}`, { cache: 'no-store' });
     const json = await response.json();
     if (!response.ok) throw new Error(json.error || 'now_failed');
     data = json;
@@ -839,6 +1130,7 @@ export function mountNow(root) {
     render();
   }
 
+  render();
   void load().catch((e) => {
     const err = document.createElement('p');
     err.textContent = String(e?.message || e);
@@ -849,24 +1141,104 @@ export function mountNow(root) {
 function pmFace() {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 32 32');
+  svg.setAttribute('viewBox', '0 0 64 64');
   svg.setAttribute('class', 'now-pm__face');
-  const head = document.createElementNS(ns, 'circle');
-  head.setAttribute('cx', '13');
-  head.setAttribute('cy', '9');
-  head.setAttribute('r', '4');
-  const shoulders = document.createElementNS(ns, 'path');
-  shoulders.setAttribute('d', 'M4 28c1.4-6.2 4.8-9 9-9s7.6 2.8 9 9');
-  const board = document.createElementNS(ns, 'rect');
-  board.setAttribute('x', '18.5');
-  board.setAttribute('y', '12');
-  board.setAttribute('width', '9');
-  board.setAttribute('height', '12');
-  board.setAttribute('rx', '1.2');
-  for (const el of [head, shoulders, board]) el.setAttribute('fill', 'currentColor');
-  board.setAttribute('opacity', '0.45');
-  svg.append(head, shoulders, board);
+  const defs = document.createElementNS(ns, 'defs');
+  defs.append(
+    svgGradient('now-bot-shell', [
+      ['0%', '#fff6d8'],
+      ['28%', '#f0c56a'],
+      ['62%', '#c4842a'],
+      ['100%', '#6a3d10'],
+    ]),
+    svgGradient('now-bot-steel', [
+      ['0%', '#f7fbff'],
+      ['45%', '#9aabbc'],
+      ['100%', '#3c4b5a'],
+    ]),
+    svgGradient('now-bot-glow', [
+      ['0%', '#ffffff'],
+      ['40%', '#9ef6ff'],
+      ['100%', '#2f6dff'],
+    ], true),
+  );
+  svg.append(defs);
+
+  const parts = [
+    svgEl('ellipse', { cx: '34', cy: '60', rx: '16', ry: '2.4', fill: '#12081f', opacity: '0.4' }),
+    svgEl('rect', { x: '20', y: '42', width: '28', height: '14', rx: '3', fill: 'url(#now-bot-shell)', stroke: '#6b4214', 'stroke-width': '1' }),
+    svgEl('rect', { x: '12', y: '36', width: '10', height: '3.4', rx: '1.5', fill: 'url(#now-bot-steel)' }),
+  ];
+  const gearX = 13;
+  const gearY = 33;
+  for (let i = 0; i < 8; i += 1) {
+    const angle = (i / 8) * Math.PI * 2;
+    const cx = gearX + Math.cos(angle) * 5.4;
+    const cy = gearY + Math.sin(angle) * 5.4;
+    parts.push(svgEl('rect', {
+      x: String(cx - 1.15),
+      y: String(cy - 1.15),
+      width: '2.3',
+      height: '2.3',
+      rx: '0.3',
+      fill: '#e2b15a',
+      transform: `rotate(${Math.round((angle * 180) / Math.PI)} ${cx} ${cy})`,
+    }));
+  }
+  parts.push(
+    svgEl('circle', { cx: String(gearX), cy: String(gearY), r: '4.2', fill: 'url(#now-bot-shell)', stroke: '#6b4214', 'stroke-width': '0.6' }),
+    svgEl('circle', { cx: String(gearX), cy: String(gearY), r: '1.5', fill: '#2a1a0c' }),
+    svgEl('circle', { cx: '36', cy: '27', r: '16', fill: 'url(#now-bot-shell)', stroke: '#6b4214', 'stroke-width': '1.2' }),
+    svgEl('ellipse', { cx: '30', cy: '18', rx: '6', ry: '3.2', fill: '#fff6d8', opacity: '0.72' }),
+    svgEl('line', { x1: '36', y1: '11', x2: '36', y2: '3.5', stroke: '#e2b15a', 'stroke-width': '1.6', 'stroke-linecap': 'round' }),
+    svgEl('ellipse', { cx: '36', cy: '3.2', rx: '4.2', ry: '1.7', fill: 'url(#now-bot-steel)' }),
+    svgEl('circle', { cx: '36', cy: '3.2', r: '1', fill: 'url(#now-bot-glow)', class: 'now-pm__bulb' }),
+    svgEl('circle', { cx: '36', cy: '28', r: '8', fill: '#141820', stroke: '#f0d48a', 'stroke-width': '1.5' }),
+    svgEl('circle', { cx: '36', cy: '28', r: '4.4', fill: 'url(#now-bot-glow)', class: 'now-pm__bulb' }),
+    svgEl('circle', { cx: '34.2', cy: '26.2', r: '1.3', fill: '#ffffff' }),
+    svgEl('circle', { cx: '35', cy: '49', r: '3.6', fill: '#141820', stroke: '#f0d48a', 'stroke-width': '1' }),
+    svgEl('circle', { cx: '35', cy: '49', r: '1.7', fill: 'url(#now-bot-glow)', class: 'now-pm__bulb' }),
+  );
+  for (const [x, y] of [[26, 16], [46, 16], [23, 36], [49, 36], [24, 44], [48, 44]]) {
+    parts.push(svgEl('circle', { cx: String(x), cy: String(y), r: '1.25', fill: '#4e3010' }));
+    parts.push(svgEl('circle', { cx: String(x - 0.3), cy: String(y - 0.3), r: '0.4', fill: '#fff1cc' }));
+  }
+  svg.append(...parts);
   return svg;
+}
+
+/**
+ * @param {string} id
+ * @param {Array<[string, string]>} stops
+ * @param {boolean} [radial]
+ */
+function svgGradient(id, stops, radial = false) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const grad = document.createElementNS(ns, radial ? 'radialGradient' : 'linearGradient');
+  grad.setAttribute('id', id);
+  if (!radial) {
+    grad.setAttribute('x1', '0');
+    grad.setAttribute('y1', '0');
+    grad.setAttribute('x2', '1');
+    grad.setAttribute('y2', '1');
+  }
+  for (const [offset, color] of stops) {
+    const stop = document.createElementNS(ns, 'stop');
+    stop.setAttribute('offset', offset);
+    stop.setAttribute('stop-color', color);
+    grad.append(stop);
+  }
+  return grad;
+}
+
+/**
+ * @param {string} tag
+ * @param {Record<string, string>} attrs
+ */
+function svgEl(tag, attrs) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+  return el;
 }
 
 /**

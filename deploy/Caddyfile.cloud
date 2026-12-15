@@ -12,6 +12,10 @@
 #   portfolio.jayhasty.com    → same portfolio (alias)
 #   dashbird.jayhasty.com     → private Dashbird
 #   calclaim.jayhasty.com     → CalClaim Node app (container calclaim:3000)
+#   blueskynav.jayhasty.com   → BlueSky Nav static page (deploy/blueskynav-site)
+#   makeitrain.jayhasty.com   → Make It Rain setup demo (deploy/makeitrain-site)
+#   minipilot.jayhasty.com    → live minipilot snapshot (container minipilot:8787)
+#   jayhasty.com/minipilotlive → same snapshot (previous URL; lab ingest still posts here)
 #
 # DNS must be grey-cloud (DNS only) to Vultr before ACME. Orange proxy causes 525
 # until origin has certs. Do NOT enable while DNS still points at Squarespace.
@@ -34,9 +38,18 @@
 	@www host www.{$JAYHASTY_ROOT_DOMAIN}
 	redir @www https://{$JAYHASTY_ROOT_DOMAIN}{uri} permanent
 
-	root * /srv/jayhasty
-	try_files {path} {path}/ /index.html
-	file_server
+	handle /minipilotlive* {
+		reverse_proxy minipilot:8787
+	}
+	handle /SBU-IGIT-minipilot* {
+		reverse_proxy minipilot:8787
+	}
+
+	handle {
+		root * /srv/jayhasty
+		try_files {path} {path}/ /index.html
+		file_server
+	}
 }
 
 # Alias — same static portfolio
@@ -50,6 +63,48 @@
 	root * /srv/jayhasty
 	try_files {path} {path}/ /index.html
 	file_server
+}
+
+# Public minipilot live snapshot. Literal host so a missing env var cannot
+# blank this block and fail the whole Caddy config.
+minipilot.jayhasty.com {
+	encode zstd gzip
+
+	header {
+		Alt-Svc "clear"
+	}
+
+	reverse_proxy minipilot:8787
+}
+
+# Public BlueSky Nav. Each browser looks up its own route.
+blueskynav.jayhasty.com {
+	encode zstd gzip
+
+	header {
+		Alt-Svc "clear"
+	}
+
+	handle /pin {
+		reverse_proxy blueskynav-pin:8791
+	}
+
+	handle {
+		root * /srv/blueskynav
+		file_server
+	}
+}
+
+# Public Make It Rain. The app container is /opt/makeitrain on dashbird_default.
+makeitrain.jayhasty.com {
+	encode zstd gzip
+
+	header {
+		Alt-Svc "clear"
+		Cache-Control "no-cache"
+	}
+
+	reverse_proxy makeitrain:8766
 }
 
 # Public CalClaim — Node app on dashbird_default (container name: calclaim)

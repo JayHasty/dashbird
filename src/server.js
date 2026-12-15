@@ -80,9 +80,11 @@ import { startWebCatalogDiscoveryWorker } from './lib/web-catalog-discovery.js';
 import eventsFinderEventsRouter, {
   startEventsFinderIngestScheduler,
 } from './routes/events-finder-events.js';
+import { startCoolstuffScrapeScheduler } from './lib/events-finder-coolstuff.js';
 import { startSkippedEventsPurgeScheduler } from './lib/events-finder-skipped.js';
 import { startFacebookEventsWeeklyScheduler } from './lib/events-finder-facebook.js';
 import { startTelegramEventsPoller } from './lib/events-finder-telegram.js';
+import { startSignalEventsPoller } from './lib/events-finder-signal.js';
 import { startToolsContactsBackupScheduler, startDailyDataBackupScheduler, startBackupStalenessMonitor } from './lib/data-backup-schedule.js';
 import { startLocalNewsScheduler } from './lib/local-news-scheduler.js';
 import { startJobWatchScheduler } from './lib/job-watch-scheduler.js';
@@ -93,7 +95,9 @@ import { startTravelBriefDailyRefreshScheduler } from './lib/events-finder-trave
 
 import { startGmailWeeklySummaryScheduler } from './lib/gmail-weekly-summary-synth.js';
 import { startExtremePriorityPoller } from './lib/gmail-extreme-priority.js';
+import { startNowExecutiveScheduler } from './lib/now-executive-schedule.js';
 import eventsFinderTelegramRouter from './routes/events-finder-telegram.js';
+import eventsFinderSignalRouter from './routes/events-finder-signal.js';
 import eventsFinderBigEventsRouter from './routes/events-finder-big-events.js';
 import eventsFinderNotableRouter from './routes/events-finder-notable.js';
 import gmailWeeklySummaryRouter from './routes/gmail-weekly-summary.js';
@@ -209,6 +213,7 @@ app.use('/api/events-finder-gmail', eventsFinderGmailRouter);
 app.use('/api/events-finder-sources', eventsFinderSourcesRouter);
 app.use('/api/events-finder/events', eventsFinderEventsRouter);
 app.use('/api/events-finder/telegram', eventsFinderTelegramRouter);
+app.use('/api/events-finder/signal', eventsFinderSignalRouter);
 app.use('/api/events-finder/big-events', eventsFinderBigEventsRouter);
 app.use('/api/events-finder/notable', eventsFinderNotableRouter);
 app.use('/api/gmail-daily-summary', gmailWeeklySummaryRouter);
@@ -275,8 +280,10 @@ app.listen(port, '0.0.0.0', () => {
   kick(() => startWebCatalogDiscoveryWorker(), 600);
   kick(() => startFacebookEventsWeeklyScheduler(), 800);
   kick(() => startEventsFinderIngestScheduler(), 900);
+  kick(() => startCoolstuffScrapeScheduler(), 950);
   kick(() => startSkippedEventsPurgeScheduler(), 950);
   kick(() => startTelegramEventsPoller(), 1000);
+  kick(() => startSignalEventsPoller(), 1050);
   kick(() => startToolsContactsBackupScheduler(), 1100);
   kick(() => startDailyDataBackupScheduler(), 1125);
   kick(() => startBackupStalenessMonitor(), 1140);
@@ -287,6 +294,7 @@ app.listen(port, '0.0.0.0', () => {
   kick(() => startTravelBriefDailyRefreshScheduler(), 1195);
   kick(() => startGmailWeeklySummaryScheduler(), 1250);
   kick(() => startExtremePriorityPoller(), 1280);
+  kick(() => startNowExecutiveScheduler(), 1400);
   kick(() => warmGoogleCalendarCache(), 1200);
   kick(() => startCalendarPresenceIndexScheduler(), 1500);
   kick(() => {

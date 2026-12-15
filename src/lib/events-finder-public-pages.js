@@ -5,7 +5,12 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { eventbriteLocationSlug, resolveEventsFinderGeo, bayAreaCityCoords } from './events-finder-geo.js';
+import {
+  bayAreaCityCoords,
+  eventbriteListingSlug,
+  resolveEventsFinderGeo,
+  selectEventsSearchTargetsFromActive,
+} from './events-finder-geo.js';
 import { normalizeEventImageUrl } from './events-finder-store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -556,12 +561,8 @@ export async function fetchPartifulExploreListing(env = process.env) {
   try {
     const { resolveActiveLocation } = await import('./resolve-active-location.js');
     const active = await resolveActiveLocation({ env });
-    if (
-      (active.mode === 'preview' || active.mode === 'away') &&
-      active.events?.partifulRegion
-    ) {
-      regionOverride = String(active.events.partifulRegion).trim();
-    }
+    const region = selectEventsSearchTargetsFromActive(active).partifulRegion;
+    if (region) regionOverride = region;
   } catch {
     /* keep env/default */
   }
@@ -660,10 +661,7 @@ export async function enrichEventbritePricesFromDetail(events, env = process.env
  */
 export async function fetchEventbritePublicListing(env = process.env) {
   const geo = await resolveEventsFinderGeo(env);
-  const slug =
-    geo.locationSlug
-    || eventbriteLocationSlug({ city: geo.city || 'San Francisco', stateAbbrev: geo.stateAbbrev || 'CA' })
-    || 'ca--san-francisco';
+  const slug = eventbriteListingSlug(geo);
 
   /** Category path segments for /b/{slug}/{category}/ (Eventbrite browse). */
   const categories = String(env.EVENTBRITE_CATEGORY_SEEDS || '')

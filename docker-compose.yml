@@ -37,15 +37,32 @@ services:
       # Cloud (Vultr) is the sole Telegram getUpdates consumer. LAN + cloud both
       # polling the same bot token causes Conflict and split/missing ingests.
       TELEGRAM_EVENTS_ENABLED: "0"
+      SIGNAL_CLI_URL: http://signal:8080
+      SIGNAL_EVENTS_ENABLED: "1"
       # Cloud is the sole Facebook Apify scraper (daily 4am). LAN serves synced cache.
       FACEBOOK_EVENTS_WEEKLY: "0"
       # Retain events up to 8 weeks out (post-fetch filter only; does NOT change paid
       # Apify scrape depth). Widens Gmail/Luma/Meetup/Eventbrite/FB retention so we
       # stop dropping already-fetched events that sit >3-4 weeks ahead.
       EVENTS_FINDER_INGEST_FUTURE_DAYS: "56"
+    restart: unless-stopped
     depends_on:
       vikunja:
         condition: service_started
+      signal:
+        condition: service_started
+
+  # Linked Signal device. Not published on the host — Dashbird talks to it on the compose network.
+  # QR + group picker: /signal-link.html
+  signal:
+    image: bbernhard/signal-cli-rest-api:latest
+    environment:
+      MODE: json-rpc
+    volumes:
+      - ./data/signal-cli:/home/.local/share/signal-cli
+    expose:
+      - "8080"
+    restart: unless-stopped
 
   # Local Vikunja (todos). UI: http://<lan-ip>:3456/ — Dashbird proxies via /api/vikunja.
   vikunja:

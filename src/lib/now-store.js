@@ -4,7 +4,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { newId, normalizeGoal, normalizeHole, normalizeParent, normalizeSource } from './now-model.js';
+import { newId, normalizeGoal, normalizeHole, normalizeIdea, normalizeParent, normalizeSource } from './now-model.js';
 
 const PKG_ROOT = path.join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 
@@ -15,7 +15,7 @@ export function nowStatePath(env = process.env) {
 }
 
 function emptyState() {
-  return { parents: [], inbox: [], holes: [], pin: null };
+  return { parents: [], inbox: [], holes: [], pin: null, incubator: [], placeApplied: false, moneyFloor: 150000 };
 }
 
 /**
@@ -29,6 +29,10 @@ export function normalizeNowState(raw) {
   base.holes = (Array.isArray(raw.holes) ? raw.holes : []).map(normalizeHole).filter(Boolean);
   const pinId = String(raw.pin?.commitmentId || '').trim();
   base.pin = pinId ? { commitmentId: pinId, setAt: String(raw.pin?.setAt || '') } : null;
+  base.incubator = (Array.isArray(raw.incubator) ? raw.incubator : []).map(normalizeIdea).filter(Boolean).slice(0, 40);
+  base.placeApplied = raw.placeApplied === true;
+  const floor = Number(raw.moneyFloor);
+  base.moneyFloor = Number.isFinite(floor) && floor > 0 ? floor : 150000;
   return base;
 }
 

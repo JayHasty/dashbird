@@ -11,6 +11,12 @@ import {
 import { readPanelCache, writePanelCache } from '../lib/panel-cache.js';
 
 const FALLBACK_TZ = 'America/Los_Angeles';
+/**
+ * Main clock and the date under it. Jay is in US Eastern; this stays on
+ * America/New_York even when the weather ZIP or a live place uses another zone.
+ * (October is still daylight time — the label reads ET, the instant is EDT.)
+ */
+const CLOCK_TZ = 'America/New_York';
 /** Matches server adsb.fi cache (src/lib/aircraft-nearby.js CACHE_MS). */
 const SKY_STRIP_POLL_MS = 90_000;
 const HERO_CACHE_MAX_MS = 45 * 60 * 1000;
@@ -66,6 +72,21 @@ function formatTime12h(d, timeZone) {
     hour12: true,
     timeZone: tz,
   });
+}
+
+/** Short generic zone name, e.g. "ET", so the main clock shows which zone it is in. */
+function formatClockZoneLabel(d) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: CLOCK_TZ,
+      timeZoneName: 'shortGeneric',
+    }).formatToParts(d);
+    const name = parts.find((p) => p.type === 'timeZoneName')?.value;
+    if (name && name.trim()) return name.trim();
+  } catch {
+    /* fall through */
+  }
+  return 'ET';
 }
 
 function formatDateLong(d, timeZone) {
@@ -782,6 +803,12 @@ export function mountHero(root, config, options = {}) {
 
   const clockEl = document.createElement('div');
   clockEl.className = 'hero-clock';
+  const clockTimeEl = document.createElement('span');
+  clockTimeEl.className = 'hero-clock-time';
+  const clockZoneEl = document.createElement('span');
+  clockZoneEl.className = 'hero-clock-zone';
+  clockZoneEl.title = 'US Eastern (America/New_York)';
+  clockEl.append(clockTimeEl, clockZoneEl);
   const dateEl = document.createElement('div');
   dateEl.className = 'hero-date';
   const precipEl = document.createElement('div');
@@ -857,8 +884,9 @@ export function mountHero(root, config, options = {}) {
 
   const tick = () => {
     const now = new Date();
-    clockEl.textContent = formatTime12h(now, displayTz);
-    dateEl.textContent = formatDateLong(now, displayTz);
+    clockTimeEl.textContent = formatTime12h(now, CLOCK_TZ);
+    clockZoneEl.textContent = formatClockZoneLabel(now);
+    dateEl.textContent = formatDateLong(now, CLOCK_TZ);
   };
   tick();
   setInterval(tick, 1000);

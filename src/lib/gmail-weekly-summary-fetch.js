@@ -12,8 +12,8 @@ import {
   gmailIntakeAddresses,
   headerValue,
   normalizeGmailAddress,
-  stripHtml,
 } from './events-finder-gmail.js';
+import { cleanEmailPlainText } from './email-plain-text.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..', '..');
@@ -93,18 +93,16 @@ export function gmailWeeklySummaryDays(env = process.env) {
 function normalizeMessage(full, mailbox) {
   const id = String(full?.id || '');
   const headers = full?.payload?.headers || [];
-  const subject = headerValue(headers, 'Subject') || '(no subject)';
+  const subject = cleanEmailPlainText(headerValue(headers, 'Subject') || '', { maxLen: 300 })
+    || '(no subject)';
   const from = headerValue(headers, 'From');
   const to = headerValue(headers, 'To');
   const date = headerValue(headers, 'Date');
   /** @type {{ texts: string[], htmls: string[], ics: string[] }} */
   const bag = { texts: [], htmls: [], ics: [] };
   collectMimeParts(full?.payload, bag);
-  const text = [...bag.texts, ...bag.htmls.map(stripHtml)]
-    .join('\n')
-    .replace(/\s+\n/g, '\n')
-    .trim()
-    .slice(0, TEXT_CAP);
+  const text = cleanEmailPlainText([...bag.texts, ...bag.htmls].join('\n'), { maxLen: TEXT_CAP });
+  const snippet = cleanEmailPlainText(full?.snippet || '', { maxLen: 280 });
   const rfc822MessageId = String(headerValue(headers, 'Message-ID') || '')
     .trim()
     .replace(/^<|>$/g, '') || null;
@@ -118,10 +116,8 @@ function normalizeMessage(full, mailbox) {
     from,
     to,
     date,
-    snippet: String(full?.snippet || '')
-      .trim()
-      .slice(0, 280),
-    text: text || String(full?.snippet || '').trim(),
+    snippet: snippet || text.slice(0, 280),
+    text: text || snippet,
     gmailId,
     rfc822MessageId,
   };
@@ -274,6 +270,23 @@ async function writeCache(payload, env = process.env) {
 }
 
 /**
+ * Cached excerpts were stored before CSS/entity stripping. Clean on the way out.
+ * @param {object} message
+ */
+function sanitizeCachedMessage(message) {
+  const text = cleanEmailPlainText(message?.text || '', { maxLen: TEXT_CAP });
+  const snippet = cleanEmailPlainText(message?.snippet || '', { maxLen: 280 });
+  const subject = cleanEmailPlainText(message?.subject || '', { maxLen: 300 })
+    || String(message?.subject || '').trim();
+  return {
+    ...message,
+    subject,
+    text: text || snippet,
+    snippet: snippet || text.slice(0, 280),
+  };
+}
+
+/**
  * @param {object | null} cache
  * @param {string} fingerprint
  * @param {NodeJS.ProcessEnv} [env]
@@ -306,7 +319,7 @@ export async function fetchWeeklySummaryMail(env = process.env, opts = {}) {
         days,
         query,
         addresses,
-        messages: cache.messages,
+        messages: (cache.messages || []).map(sanitizeCachedMessage),
         errors: Array.isArray(cache.errors) ? cache.errors : [],
         cachedAt: cache.cachedAt,
       };
@@ -358,6 +371,7 @@ export async function fetchWeeklySummaryMail(env = process.env, opts = {}) {
     }
 
     messages.sort((a, b) => (Date.parse(b.date || '') || 0) - (Date.parse(a.date || '') || 0));
+    const cleanMessages = messages.map(sanitizeCachedMessage);
 
     if (!messages.length && errors.length) {
       const stale = await readCache(env);
@@ -369,7 +383,7 @@ export async function fetchWeeklySummaryMail(env = process.env, opts = {}) {
           days,
           query,
           addresses,
-          messages: stale.messages,
+          messages: stale.messages.map(sanitizeCachedMessage),
           errors,
           cachedAt: stale.cachedAt,
         };
@@ -393,7 +407,7 @@ export async function fetchWeeklySummaryMail(env = process.env, opts = {}) {
       days,
       query,
       addresses,
-      messages,
+      messages: cleanMessages,
       errors,
     };
     try {
@@ -409,7 +423,7 @@ export async function fetchWeeklySummaryMail(env = process.env, opts = {}) {
       days,
       query,
       addresses,
-      messages,
+      messages: cleanMessages,
       errors,
       cachedAt: payload.cachedAt,
     };

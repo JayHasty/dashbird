@@ -2,6 +2,7 @@
  * Mobile daily scratch — FAB + bottom sheet (same store as desktop sticky).
  */
 import { DAILY_SCRATCH_VARIANT_ID, mountScratchPad } from '../lib/daily-scratch-editor.js';
+import { bindSheetToVisibleViewport } from '../lib/mobile-top-sheet.js';
 
 function defaultPosition() {
   return { x: 24, y: 96 };
@@ -57,14 +58,10 @@ export function mountDailyScratchMobile() {
 
   sheetHeader.append(sheetTitle, closeBtn);
 
-  const sheetHint = document.createElement('p');
-  sheetHint.className = 'daily-scratch-mobile-sheet__hint';
-  sheetHint.textContent = "Today's pad — same as desktop, autosaves.";
-
   const body = document.createElement('div');
   body.className = 'daily-scratch-mobile-sheet__body';
 
-  sheet.append(sheetHeader, sheetHint, body);
+  sheet.append(sheetHeader, body);
   document.body.append(fab, backdrop, sheet);
 
   const pad = mountScratchPad(body, {
@@ -72,18 +69,24 @@ export function mountDailyScratchMobile() {
     defaultPosition,
     clampPosition,
   });
-  body.prepend(pad.tools);
+
+  /** @type {(() => void) | null} */
+  let unpinSheet = null;
 
   function openSheet() {
     backdrop.hidden = false;
     sheet.hidden = false;
     document.body.classList.add('daily-scratch-mobile-open');
+    unpinSheet?.();
+    unpinSheet = bindSheetToVisibleViewport(sheet);
     void pad.hydrateFromServer();
     pad.focus();
   }
 
   function closeSheet() {
     pad.flushSave();
+    unpinSheet?.();
+    unpinSheet = null;
     backdrop.hidden = true;
     sheet.hidden = true;
     document.body.classList.remove('daily-scratch-mobile-open');

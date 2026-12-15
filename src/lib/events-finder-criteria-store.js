@@ -124,7 +124,7 @@ const DEFAULT_CRITERIA = {
   favoriteEventIds: /** @type {string[]} */ ([]),
   /** Event ids the user added to Google Calendar. */
   calendarAddedEventIds: /** @type {string[]} */ ([]),
-  /** Big conferences / festivals to track with ~2-month heads-up. */
+  /** Big conferences / festivals to track with a 3-week heads-up. */
   conferenceWatchlist: /** @type {string[]} */ ([]),
 };
 

@@ -25,6 +25,7 @@ import {
   isPastDailySummaryRetention,
   shouldExcludeDailySummaryItem,
 } from '../src/lib/gmail-weekly-summary-store.js';
+import { presentEmailText } from '../src/lib/email-plain-text.js';
 
 assert.equal(GMAIL_DAILY_SUMMARY_MAX_AGE_DAYS, 10);
 assert.equal(GMAIL_DAILY_SUMMARY_UNPIN_GRACE_MS, 30_000);
@@ -557,7 +558,7 @@ assert.equal(
     },
     sampleGuide,
   ),
-  'never_show',
+  'statement',
 );
 
 assert.equal(
@@ -697,5 +698,84 @@ const reconciled = reconcileDigestClosedTombstones(
 );
 assert.equal(openGmailWeeklyItems(reconciled).length, 0);
 assert.equal(reconciled.items.find((i) => i.id === 'race-open')?.status, 'dismissed');
+
+const paypalCss =
+  "Your transfer request is processing /** * SupremeLL Fonts */ /* Body text - font-weight:450 */ @font-face { font-family: SupremeLL; src: url(https://x.example/a.woff); }";
+const cleanedTransfer = presentEmailText(paypalCss, 240);
+assert.match(cleanedTransfer, /^Your transfer request is processing/);
+assert.doesNotMatch(cleanedTransfer, /font-family|@font-face|\/\*/);
+
+const cleanedEntity = presentEmailText(
+  "You&#x27;ve added a new email address to your PayPal account /** fonts */ @font-face { font-family: SupremeLL; }",
+);
+assert.match(cleanedEntity, /^You've added a new email address to your PayPal account/);
+assert.doesNotMatch(cleanedEntity, /&#x27;|font-family/);
+
+const cleanedNbsp = presentEmailText('&nbsp; &nbsp; Hello JULIA, &nbsp; Your most recent monthly premium bill is now available.');
+assert.match(cleanedNbsp, /^Hello JULIA/);
+assert.doesNotMatch(cleanedNbsp, /&nbsp;/);
+
+assert.equal(
+  shouldExcludeDailySummaryItem({
+    company: 'PayPal',
+    title: 'Your transfer request is processing',
+    detail: cleanedTransfer,
+    sources: [{ subject: 'Your transfer request is processing', from: 'PayPal <service@paypal.com>' }],
+  }),
+  'receipt',
+);
+
+assert.equal(
+  shouldExcludeDailySummaryItem({
+    company: 'PayPal',
+    title: "You've added a new email address to your PayPal account",
+    detail: cleanedEntity,
+  }),
+  'account_change',
+);
+
+assert.equal(
+  shouldExcludeDailySummaryItem({
+    company: 'Anthropic',
+    title: 'Your receipt from Anthropic, PBC #2338-0659-5325',
+    detail: 'Receipt from Anthropic, PBC. $21.24 paid on October 12, 2026.',
+  }),
+  'receipt',
+);
+
+assert.equal(
+  guideBulletMatchesItem(
+    'Package delivery confirmations and receipt notices (no action needed)',
+    'Your receipt from Anthropic, PBC',
+  ),
+  true,
+);
+
+assert.equal(
+  shouldExcludeDailySummaryItem({
+    company: 'Insurer',
+    title: 'Your premium bill is available',
+    detail: 'Hello JULIA, Your most recent monthly premium bill is now available online.',
+  }),
+  'statement',
+);
+
+assert.equal(
+  shouldExcludeDailySummaryItem({
+    company: 'Airbnb',
+    title: 'Action required: James is requesting $17 USD',
+    detail: 'Please respond by October 14th',
+  }),
+  null,
+);
+
+assert.equal(
+  shouldExcludeDailySummaryItem({
+    company: 'Vendor',
+    title: 'Invoice #441 due',
+    detail: 'Payment due May 1. Please pay the invoice.',
+  }),
+  null,
+);
 
 console.log('validate-daily-summary: ok');

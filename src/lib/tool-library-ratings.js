@@ -94,42 +94,26 @@ function parseG2FromHtml(html) {
  * @param {string} toolName
  */
 async function fetchRatingViaOpenRouter(toolName) {
-  const provider = String(process.env.TOOL_LIBRARY_AI_PROVIDER || 'openrouter').trim().toLowerCase();
+  const provider = String(process.env.TOOL_LIBRARY_AI_PROVIDER || 'anthropic').trim().toLowerCase();
   if (!provider || provider === 'none') return null;
-  if (provider !== 'openrouter') return null;
+  if (provider !== 'anthropic' && provider !== 'openrouter') return null;
 
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) return null;
-
-  const model = process.env.TOOL_LIBRARY_MODEL || process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini';
-  const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': process.env.OPENROUTER_HTTP_REFERER || 'http://localhost',
-      'X-Title': 'dashbird-tool-library-ratings',
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      max_tokens: 256,
-      response_format: { type: 'json_object' },
-      messages: [
-        {
-          role: 'system',
-          content:
-            'Return JSON only: { "rating": number (0-5, one decimal), "source": "g2" }. Use the widely cited G2 community rating for this software product. If unknown, return { "rating": null, "source": "" }.',
-        },
-        { role: 'user', content: `Software product: ${toolName}` },
-      ],
-    }),
-  });
-
-  if (!r.ok) return null;
-  const j = await r.json();
-  const content = j?.choices?.[0]?.message?.content;
-  if (typeof content !== 'string' || !content.trim()) return null;
+  const { anthropicChat } = await import('./anthropic-chat.js');
+  const chat = await anthropicChat(
+    process.env,
+    [
+      {
+        role: 'system',
+        content:
+          'Return JSON only: { "rating": number (0-5, one decimal), "source": "g2" }. Use the widely cited G2 community rating for this software product. If unknown, return { "rating": null, "source": "" }.',
+      },
+      { role: 'user', content: `Software product: ${toolName}` },
+    ],
+    { maxTokens: 256, temperature: 0.1, timeoutMs: 30_000 },
+  );
+  if (!chat.ok) return null;
+  const content = chat.content;
+  if (!content.trim()) return null;
   const parsed = JSON.parse(content);
   const rating = clampRating(Number(parsed?.rating));
   if (!Number.isFinite(rating)) return null;

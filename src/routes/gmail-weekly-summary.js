@@ -27,6 +27,7 @@ import {
   setGmailWeeklyItemStatus,
 } from '../lib/gmail-weekly-summary-store.js';
 import { enrichSourceFromMailCache } from '../lib/gmail-weekly-summary-fetch.js';
+import { presentEmailText } from '../lib/email-plain-text.js';
 import {
   ensureDetailNamesCompany,
   ensureGmailWeeklySummary,
@@ -69,7 +70,7 @@ function publicItem(item, primary = null) {
   const company = resolveItemCompany(item, src);
   return {
     id: item.id,
-    title: item.title,
+    title: presentEmailText(item.title, 200) || item.title,
     company,
     detail: ensureDetailNamesCompany(item.detail, company),
     deadline: item.deadline,

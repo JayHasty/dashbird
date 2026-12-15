@@ -1,24 +1,21 @@
 import { Router } from 'express';
+import { anthropicApiKey, anthropicChat, anthropicModel } from '../lib/anthropic-chat.js';
 
 const router = Router();
 router.use(requireJsonBody);
 
-const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
-
 router.get('/health', (_req, res) => {
-  const hasKey = Boolean(String(process.env.OPENROUTER_API_KEY || '').trim());
   res.json({
     ok: true,
-    provider: 'openrouter',
-    configured: hasKey,
-    baseUrl: OPENROUTER_BASE,
+    provider: 'anthropic',
+    configured: Boolean(anthropicApiKey()),
+    model: anthropicModel(),
   });
 });
 
 router.post('/chat/completions', async (req, res) => {
-  const key = String(process.env.OPENROUTER_API_KEY || '').trim();
-  if (!key) {
-    res.status(503).json({ ok: false, error: 'openrouter_not_configured' });
+  if (!anthropicApiKey()) {
+    res.status(503).json({ ok: false, error: 'anthropic_not_configured' });
     return;
   }
   const body = req.body || {};
@@ -28,31 +25,24 @@ router.post('/chat/completions', async (req, res) => {
   }
 
   try {
-    const model = String(body.model || process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini');
-    // Free-tier OpenRouter rejects uncapped completion budgets (defaults to 16k → HTTP 402).
-    const max_tokens =
+    const maxTokens =
       body.max_tokens != null
         ? body.max_tokens
         : Number(process.env.OPENROUTER_MAX_TOKENS) || 4096;
-    const upstream = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': process.env.OPENROUTER_HTTP_REFERER || 'http://localhost',
-        'X-Title': process.env.OPENROUTER_X_TITLE || 'dashbird-openrouter-proxy',
-      },
-      body: JSON.stringify({
-        ...body,
-        model,
-        max_tokens,
-      }),
+    const chat = await anthropicChat(process.env, body.messages, {
+      maxTokens,
+      temperature: body.temperature,
     });
-
-    const text = await upstream.text();
-    res.status(upstream.status);
-    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
-    res.send(text);
+    if (!chat.ok) {
+      const status = chat.error === 'anthropic_not_configured' ? 503 : 502;
+      res.status(status).json({ ok: false, error: chat.error, detail: chat.detail });
+      return;
+    }
+    res.json({
+      ok: true,
+      model: chat.model,
+      choices: [{ message: { role: 'assistant', content: chat.content } }],
+    });
   } catch (e) {
     res.status(502).json({ ok: false, error: String(e?.message || e) });
   }

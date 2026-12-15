@@ -93,4 +93,54 @@ assert.equal(kept.statement, 'File taxes before a lien');
 assert.equal(kept.due, '2026-04-15');
 assert.equal(kept.stake.text, '5% per month');
 
+const { parseImportanceMarkdown, applyNowImportance } = await import('../src/lib/now-importance.js');
+const parsed = parseImportanceMarkdown(`
+## How the order is decided
+- floors beat aims: no
+- then rank aims by: slip, then weight
+- pin beats the ranking: no
+- missing target changes rank: yes
+
+## Floors
+### File taxes before a late bill becomes a lien
+- id: g-floor
+- due: 2026-09-30
+- warn days: 3
+
+## Aims
+### Make money
+- id: g-aim
+- weight: 2
+`);
+assert.equal(parsed.policy.floorsBeatAims, false);
+assert.equal(parsed.policy.aimOrder, 'slip-then-weight');
+assert.equal(parsed.policy.pinBeatsRanking, false);
+assert.equal(parsed.policy.stakeChangesRank, false);
+const overlaid = applyNowImportance(goals, parsed);
+assert.equal(overlaid.find((g) => g.id === 'g-aim').weight, 2);
+assert.equal(overlaid.find((g) => g.id === 'g-floor').warnDays, 3);
+assert.equal(goals.find((g) => g.id === 'g-aim').weight, 100);
+const aimWins = rankNow({
+  now,
+  goals: overlaid,
+  signals: [],
+  pin: { commitmentId: 'c-floor' },
+  policy: parsed.policy,
+  parents: [
+    {
+      id: 'p-floor',
+      status: 'open',
+      goalId: 'g-floor',
+      commitment: { id: 'c-floor', owner: 'you', state: 'nominated', title: 'File' },
+    },
+    {
+      id: 'p-aim',
+      status: 'open',
+      goalId: 'g-aim',
+      commitment: { id: 'c-aim', owner: 'you', state: 'nominated', title: 'Sell' },
+    },
+  ],
+});
+assert.equal(aimWins.now.parentId, 'p-aim', 'with floors beat aims off, the aim outranks the floor and the pin is ignored');
+
 console.log('test-now-rank: ok');

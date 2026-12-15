@@ -14,6 +14,7 @@ import { readPanelCache, writePanelCache } from '../lib/panel-cache.js';
 import { beginWaitCursor, endWaitCursor } from '../lib/wait-cursor.js';
 import { createPolygonWeatherIcon } from './weather-polygon.js';
 import { openPlanningLogisticsPopout as openPlanningLogisticsPopoutImpl } from './events-finder-logistics-popout.js';
+import { formatEventCardWhen } from '../lib/event-card-when.js';
 
 const SHOW_SKIPPED_KEY = 'dashbird.events.showSkipped';
 const FILTER_AUTOSAVE_MS = 650;
@@ -129,6 +130,20 @@ function eventLocalDayAndMinutes(start, timeZone = 'America/Los_Angeles') {
   } catch {
     return null;
   }
+}
+
+/**
+ * Date-picker days that are still today or later in the dashboard timezone.
+ * Past-only selections (left on from an earlier week) must not blank the feed.
+ * @param {unknown} dates
+ * @param {string} [timeZone]
+ * @returns {string[]}
+ */
+function upcomingFilterDates(dates, timeZone = 'America/Los_Angeles') {
+  const today = eventLocalDayAndMinutes(new Date(), timeZone)?.day || '';
+  return (Array.isArray(dates) ? dates : [])
+    .map((d) => String(d).slice(0, 10))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && (!today || d >= today));
 }
 
 /**
@@ -429,9 +444,13 @@ const SOURCE_LABELS = {
   partiful: 'Partiful',
   secretparty: 'Secret Party',
   telegram: 'Telegram',
+  signal: 'Signal',
   multiverse: 'Multiverse',
   dorkbotsf: 'dorkbotSF',
   coolstuff: 'Cool Happenings',
+  boxshop: 'The Box Shop',
+  'jamie-dewolf': 'The Ruckus Revival',
+  firstthursdays: 'First Thursdays',
   webpage: 'Web page',
   public: 'Web',
 };
@@ -1230,7 +1249,7 @@ export function mountEventsFinder(root) {
     const leadI = field(
       'Remind me (days before)',
       'text',
-      item.reminderLeadDays != null ? String(item.reminderLeadDays) : '60',
+      item.reminderLeadDays != null ? String(item.reminderLeadDays) : '21',
     );
     if (leadI instanceof HTMLInputElement) {
       leadI.type = 'number';
@@ -2516,7 +2535,7 @@ export function mountEventsFinder(root) {
       .split(/\r?\n/)
       .map((line) => line.trim().replace(/\s+/g, ' '))
       .filter(Boolean)
-      .slice(0, 30);
+      .slice(0, 60);
   }
 
   /**
@@ -4342,7 +4361,7 @@ export function mountEventsFinder(root) {
 
     const meta = document.createElement('p');
     meta.className = 'events-finder__card-meta';
-    const metaBits = [formatWhen(ev.start)];
+    const metaBits = [formatEventCardWhen(ev)];
     if (Number.isFinite(ev.distanceMiles)) {
       metaBits.push(`${Math.round(ev.distanceMiles)} mi`);
     }
@@ -4606,9 +4625,7 @@ export function mountEventsFinder(root) {
     );
     const allChecked = selected.size === 0 || selected.size === available.length;
     const dateRange = calendar.getRange();
-    const selectedDates = new Set(
-      Array.isArray(dateRange.dates) ? dateRange.dates.map(String) : [],
-    );
+    const selectedDates = new Set(upcomingFilterDates(dateRange.dates));
     const earliest = normalizeLocalTime(timeInput.value);
     const earliestMins = earliest
       ? (() => {
@@ -5068,7 +5085,7 @@ export function mountEventsFinder(root) {
       calendar.setRange(
         data.filters?.dateFrom || null,
         data.filters?.dateTo || null,
-        data.filters?.dates || [],
+        upcomingFilterDates(data.filters?.dates),
       );
       timeInput.value = normalizeLocalTime(data.filters?.earliestLocalTime) || '';
       attendanceChecks.setAttendance(data.filters?.attendance || 'any');

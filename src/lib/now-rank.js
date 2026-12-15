@@ -126,6 +126,17 @@ function inLane(parent) {
  *   signals?: Array<{ goalId?: string, at?: string, value?: number }>,
  *   pin?: { commitmentId?: string } | null,
  *   now?: Date | string | number,
+ *   policy?: {
+ *     floorsBeatAims?: boolean,
+ *     soonestFloorWins?: boolean,
+ *     aimOrder?: string,
+ *     stakeChangesRank?: boolean,
+ *     missingSignalOffBoard?: boolean,
+ *     missingTargetChangesRank?: boolean,
+ *     pinBeatsRanking?: boolean,
+ *   inProgressStaysFirst?: boolean,
+ *   },
+ *   tallies?: Record<string, { tally?: number, reason?: string }>,
  * }} input
  */
 export function rankNow(input) {
@@ -134,6 +145,17 @@ export function rankNow(input) {
   const signals = Array.isArray(input?.signals) ? input.signals : [];
   const now = input?.now instanceof Date ? input.now : new Date(input?.now || Date.now());
   const pinId = String(input?.pin?.commitmentId || '');
+  const policy = {
+    floorsBeatAims: input?.policy?.floorsBeatAims !== false,
+    soonestFloorWins: input?.policy?.soonestFloorWins !== false,
+    aimOrder: input?.policy?.aimOrder === 'slip-then-weight' ? 'slip-then-weight' : 'weight-then-slip',
+    stakeChangesRank: input?.policy?.stakeChangesRank === true,
+    missingSignalOffBoard: input?.policy?.missingSignalOffBoard !== false,
+    missingTargetChangesRank: input?.policy?.missingTargetChangesRank === true,
+    pinBeatsRanking: input?.policy?.pinBeatsRanking !== false,
+    inProgressStaysFirst: input?.policy?.inProgressStaysFirst !== false,
+  };
+  const tallies = input?.tallies && typeof input.tallies === 'object' ? input.tallies : null;
   const goalById = new Map(goals.map((g) => [g.id, g]));
 
   const you = parents.filter(needsYou);
@@ -145,7 +167,7 @@ export function rankNow(input) {
 
   const rankable = you.filter((p) => {
     const goal = goalById.get(p.goalId);
-    if (goal && goal.kind === 'aim' && !goal.signal) return false;
+    if (policy.missingSignalOffBoard && goal && goal.kind === 'aim' && !goal.signal) return false;
     return true;
   });
 
@@ -168,29 +190,53 @@ export function rankNow(input) {
    */
   function aimScore(parent) {
     const goal = goalById.get(parent.goalId);
-    if (!goal || goal.kind !== 'aim' || !goal.signal) return { weight: 0, slip: 0 };
+    if (!goal || goal.kind !== 'aim' || !goal.signal) return { weight: 0, slip: 0, target: 0 };
+    const hasTarget = goal.target && goal.target.value !== '' && goal.target.value != null;
     return {
       weight: Number(goal.weight) || 0,
       slip: slipStreakDays(goal, signals, now),
+      target: hasTarget ? 1 : 0,
     };
   }
 
+  function stakeAmount(parent) {
+    const goal = goalById.get(parent.goalId);
+    const amount = Number(goal?.stake?.amount);
+    return Number.isFinite(amount) ? amount : 0;
+  }
+
   const orderedParents = [...rankable].sort((a, b) => {
-    if (anyFloor) {
+    if (tallies) {
+      const tb = Number(tallies[b.id]?.tally) || 0;
+      const ta = Number(tallies[a.id]?.tally) || 0;
+      if (tb !== ta) return tb - ta;
+      return 0;
+    }
+    if (policy.floorsBeatAims && anyFloor) {
       const fa = floorScore(a);
       const fb = floorScore(b);
       if ((fa == null) !== (fb == null)) return fa == null ? 1 : -1;
-      if (fa != null && fb != null && fa !== fb) return fa - fb;
+      if (fa != null && fb != null) {
+        if (policy.stakeChangesRank) {
+          const sa = stakeAmount(a);
+          const sb = stakeAmount(b);
+          if (sa !== sb) return sb - sa;
+        }
+        if (policy.soonestFloorWins && fa !== fb) return fa - fb;
+      }
     }
     const aa = aimScore(a);
     const bb = aimScore(b);
+    const slipFirst = policy.aimOrder === 'slip-then-weight';
+    if (slipFirst && bb.slip !== aa.slip) return bb.slip - aa.slip;
     if (bb.weight !== aa.weight) return bb.weight - aa.weight;
-    if (bb.slip !== aa.slip) return bb.slip - aa.slip;
+    if (!slipFirst && bb.slip !== aa.slip) return bb.slip - aa.slip;
+    if (policy.missingTargetChangesRank && bb.target !== aa.target) return bb.target - aa.target;
     return 0;
   });
 
   let pinned = false;
-  if (pinId) {
+  if (policy.pinBeatsRanking && pinId) {
     const idx = orderedParents.findIndex((p) => p.commitment?.id === pinId);
     if (idx >= 0) {
       const [item] = orderedParents.splice(idx, 1);
@@ -199,7 +245,9 @@ export function rankNow(input) {
     }
   }
 
-  const activeIdx = orderedParents.findIndex((p) => p.commitment?.state === 'active');
+  const activeIdx = policy.inProgressStaysFirst
+    ? orderedParents.findIndex((p) => p.commitment?.state === 'active')
+    : -1;
   if (activeIdx > 0) {
     const [item] = orderedParents.splice(activeIdx, 1);
     orderedParents.unshift(item);
@@ -210,6 +258,7 @@ export function rankNow(input) {
     let reason = 'Nominated sitting.';
     if (index === 0 && p.commitment?.state === 'active') reason = 'In progress.';
     else if (index === 0 && pinned && p.commitment?.id === pinId) reason = 'You moved this ahead of the ranking.';
+    else if (tallies?.[p.id]?.reason) reason = String(tallies[p.id].reason);
     else if (goal && goal.kind === 'floor' && floorInDanger(goal, now)) {
       reason = goal.due ? `Floor due ${goal.due}.` : 'Floor is due.';
     } else if (goal && goal.kind === 'aim') {

@@ -28,6 +28,8 @@ import {
   expandActiveSeriesWatchesToEvents,
   huntStaleSeriesWatches,
 } from './events-finder-series-renewal.js';
+import { cleanEmailPlainText } from './email-plain-text.js';
+import { omitNewYorkEventsUnlessStay, resolveEventsFinderGeo } from './events-finder-geo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..', '..');
@@ -1985,16 +1987,7 @@ export async function enrichGmailEventsFromPublicPages(events, opts = {}) {
  * @param {string} html
  */
 export function stripHtml(html) {
-  return String(html || '')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return cleanEmailPlainText(html);
 }
 
 /**
@@ -2371,6 +2364,22 @@ export async function fetchGmailEventAnnouncementsFor(email, env = process.env, 
 }
 
 /**
+ * Drop New York events unless the active stay is New York, so Bay home
+ * does not keep fetching or re-upserting them from inbox mail.
+ * @param {object[]} events
+ * @param {NodeJS.ProcessEnv} env
+ */
+async function dropNewYorkEventsUnlessStay(events, env) {
+  const list = Array.isArray(events) ? events : [];
+  try {
+    const geo = await resolveEventsFinderGeo(env);
+    return omitNewYorkEventsUnlessStay(list, geo);
+  } catch {
+    return list;
+  }
+}
+
+/**
  * Fetch + parse event announcements from all configured intake inboxes.
  * Horizon follows Scrape ahead (criteria.scrape.windowWeeks) unless opts override.
  * Disk cache + single-flight avoid ~10–20s IMAP on every Events sidebar load.
@@ -2407,13 +2416,17 @@ export async function fetchGmailEventAnnouncements(env = process.env, opts = {})
   if (!force) {
     const cache = await readGmailEventsCache(env);
     if (gmailCacheFresh(cache, fingerprint, env)) {
+      const cachedEvents = await dropNewYorkEventsUnlessStay(
+        Array.isArray(cache.events) ? cache.events : [],
+        env,
+      );
       return {
         ...cache,
         ok: true,
         fromCache: true,
         stale: false,
         cachedAt: cache.cachedAt || null,
-        events: Array.isArray(cache.events) ? cache.events : [],
+        events: cachedEvents,
         windowDays: cache.windowDays || windowDays,
       };
     }
@@ -2448,9 +2461,9 @@ export async function fetchGmailEventAnnouncements(env = process.env, opts = {})
       }
     }
 
-    let enriched = events;
+    let enriched = await dropNewYorkEventsUnlessStay(events, env);
     try {
-      enriched = await enrichGmailEventsFromPublicPages(events);
+      enriched = await enrichGmailEventsFromPublicPages(enriched);
     } catch (e) {
       console.warn('[events-finder] gmail public-page enrich failed:', e?.message || e);
       enriched = events;
@@ -2462,6 +2475,7 @@ export async function fetchGmailEventAnnouncements(env = process.env, opts = {})
     } catch (e) {
       console.warn('[events-finder] gmail link-follow enrich failed:', e?.message || e);
     }
+    enriched = await dropNewYorkEventsUnlessStay(enriched, env);
 
     try {
       noteSeriesPromoFromEvents(enriched);

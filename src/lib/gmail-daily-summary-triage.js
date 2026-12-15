@@ -4,9 +4,10 @@
  * and gates what enters the digest prompt. Heuristic fallback when OpenRouter fails.
  */
 import { openRouterChatJson } from './openrouter-chat-json.js';
-import { parseGuideSections } from './gmail-daily-summary-guide-match.js';
+import { noReplyNoiseReason, parseGuideSections } from './gmail-daily-summary-guide-match.js';
 import { loadRecentThumbsDownExamples } from './gmail-daily-summary-guide-feedback.js';
 import { isExtremePriorityMail } from './gmail-extreme-priority.js';
+import { cleanEmailPlainText, presentEmailText } from './email-plain-text.js';
 
 /** @typedef {'action' | 'waiting' | 'money_docs' | 'scheduling' | 'fyi' | 'event' | 'noise'} TriageCategory */
 
@@ -42,15 +43,15 @@ const OTP_RE =
 const SHIPPING_RE =
   /\b(shipped|out for delivery|tracking number|package (has )?arrived|delivery update)\b/i;
 const PROMO_RE =
-  /\b(unsubscribe|% off|limited time|flash sale|newsletter|marketing)\b/i;
+  /\b(unsubscribe|% off|limited time|flash sale|newsletter|marketing|view this post on the web|substack\.com)\b/i;
 const MONEY_RE =
-  /\b(invoice|payment due|statement|receipt|refund|wire|ach|tax|w-?9|contract|nda|billing)\b/i;
+  /\b(invoice|payment due|past due|amount due|please pay|wire|ach|tax|w-?9|contract|nda)\b/i;
 const SCHEDULING_RE =
-  /\b(reschedule|availability|can you meet|book a (time|call)|zoom\.us|calendly|when works|propose (a )?time)\b/i;
+  /\b(reschedule|(?:your|my) availability|availability to|can you meet|book a (time|call)|zoom\.us|calendly|when works|propose (a )?time)\b/i;
 const WAITING_RE =
   /\b(waiting (on|for)|following up|gentle reminder|still need|haven[''\u2019]?t heard|pending your)\b/i;
 const ACTION_RE =
-  /\b(please (reply|confirm|review|sign|complete|submit)|action required|needs? your|respond by|due by)\b/i;
+  /\b(please (reply|confirm|review|sign|complete|submit|verify)|action required|needs? your|respond by|due by|do you recognize)\b/i;
 
 /** Sender domains that must never enter the Daily Summary digest. */
 const BLOCKED_SENDER_DOMAIN_RE = /@westernp\.com\b/i;
@@ -124,17 +125,19 @@ export function heuristicTriageMessage(msg) {
     };
   }
 
-  const blob = [
-    msg?.subject,
-    msg?.from,
-    msg?.snippet,
-    String(msg?.text || '').slice(0, EXCERPT_CAP),
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const blob = cleanEmailPlainText(
+    [msg?.subject, msg?.from, msg?.snippet, String(msg?.text || '').slice(0, 2_000)]
+      .filter(Boolean)
+      .join('\n'),
+    { maxLen: 2_500 },
+  );
 
   if (OTP_RE.test(blob)) {
     return { category: /** @type {TriageCategory} */ ('noise'), importance: 0.05, why: 'verification / OTP' };
+  }
+  const noReply = noReplyNoiseReason(blob);
+  if (noReply) {
+    return { category: /** @type {TriageCategory} */ ('noise'), importance: 0.08, why: noReply };
   }
   if (SHIPPING_RE.test(blob)) {
     return { category: /** @type {TriageCategory} */ ('noise'), importance: 0.1, why: 'shipping update' };
@@ -198,7 +201,7 @@ Category meanings:
 - scheduling: meeting time / availability / reschedule asks.
 - fyi: informative; only high importance (>= ${TRIAGE_FYI_IMPORTANCE_MIN}) may surface.
 - event: calendar invites, RSVPs, parties, workshops, meetups (Events Finder handles these — mark event).
-- noise: promo, newsletters, OTP/magic links, shipping chatter, Slack unread digests.
+- noise: promo, newsletters, OTP/magic links, shipping chatter, Slack unread digests, receipts, transfer-processing notices, paid confirmations, statements or bills with nothing past due, account-change FYI (new email added, password changed) unless it asks Jay to confirm it was not them, appointment reminders, order-review requests, prescription pickup, terms/policy updates, calendar notifications, subscription renewal reminders with nothing past due.
 
 Rules:
 - Classify EVERY provided message; use the given id exactly (mailbox:messageId).
@@ -228,10 +231,7 @@ ${feedbackBlock}`;
 export function buildTriageUserPrompt(messages) {
   const lines = (messages || []).map((m, i) => {
     const id = triageMessageKey(m);
-    const excerpt = String(m.text || m.snippet || '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, EXCERPT_CAP);
+    const excerpt = presentEmailText(m.text || m.snippet || '', EXCERPT_CAP);
     return [
       `#${i + 1}`,
       `id=${id}`,
@@ -267,17 +267,14 @@ export function heuristicSynthParsed(messages, byId = new Map()) {
       .replace(/^(re|fwd|fw):\s*/gi, '')
       .trim();
     const title = (subject || 'Follow up').slice(0, 200);
-    const excerpt = String(msg?.text || msg?.snippet || '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 240);
+    const excerpt = presentEmailText(msg?.text || msg?.snippet || '', 240);
     const row = byId.get(triageMessageKey(msg));
     const category = String(row?.category || '');
     const needsReply = category === 'action' || category === 'scheduling';
     items.push({
       title,
       company: '',
-      detail: excerpt || title,
+      detail: excerpt && excerpt.toLowerCase() !== title.toLowerCase() ? excerpt : '',
       needsReply,
       deadline: null,
       deadlineSource: needsReply ? 'response_48h' : 'none',

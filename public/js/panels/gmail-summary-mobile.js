@@ -15,6 +15,7 @@ import {
   alertNewExtremeMail,
   itemIsExtremePriority,
 } from '../lib/extreme-mail-alert.js';
+import { presentEmailPreview } from '../lib/email-plain-text.js';
 
 const CACHE_KEY = 'gmail-daily-summary';
 const CACHE_MAX_MS = 6 * 60 * 60 * 1000;
@@ -115,7 +116,7 @@ function itemUrgency(item, nowMs = Date.now()) {
  * @param {number} [maxChars]
  */
 function summarizeDetail(text, maxChars = 120) {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  const clean = presentEmailPreview(text);
   if (!clean) return '';
   if (clean.length <= maxChars) return clean;
   return `${clean.slice(0, Math.max(0, maxChars - 1)).trim()}…`;

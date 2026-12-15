@@ -220,7 +220,7 @@ async function mountDeferredPanels(config) {
       }),
     ),
     mountWhenReady('daily-summary', () =>
-      import('./panels/daily-summary.js').then(({ mountDailySummary }) => {
+      import('./panels/daily-summary.js?v=mail-plain-20261109').then(({ mountDailySummary }) => {
         mountDailySummary(document.getElementById('mount-daily-summary'));
       }),
     ),
@@ -281,7 +281,7 @@ async function mainMobile() {
 
   const [{ mountViewModeToggle }, { mountMobileShell }] = await Promise.all([
     import('./panels/view-mode-toggle.js'),
-    import('./panels/mobile-shell.js?v=mobile-panels-20260912-empty-folder-1'),
+    import('./panels/mobile-shell.js?v=contacts-subtabs-20261215a'),
   ]);
 
   mountViewModeToggle(document.getElementById('mount-view-mode'));
@@ -338,13 +338,13 @@ async function mainMobile() {
     })
     .catch(() => {});
 
-  void import('./panels/dev-request-mobile.js')
+  void import('./panels/dev-request-mobile.js?v=devnotes-20261113')
     .then(({ mountDevRequestMobile }) => {
       mountDevRequestMobile();
     })
     .catch((e) => console.error('Dev request mobile mount failed:', e));
 
-  void import('./panels/daily-scratch-mobile.js')
+  void import('./panels/daily-scratch-mobile.js?v=devnotes-20261113')
     .then(({ mountDailyScratchMobile }) => {
       mountDailyScratchMobile();
     })

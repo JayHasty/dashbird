@@ -8,7 +8,7 @@ import {
 
 const MOBILE_TAB_KEY = 'dashbirdMobileTab';
 /** Bump when any mobile panel module changes (cache-bust dynamic imports). */
-const MOBILE_PANELS_V = 'mobile-panels-20260912-empty-folder-1';
+const MOBILE_PANELS_V = 'contacts-subtabs-20261215a';
 function phoneDeviceBindUrl() {
   let did = '';
   try { did = String(localStorage.getItem('dashbird_did') || '').trim(); } catch { /* ignore */ }
@@ -50,13 +50,22 @@ async function describeModuleImportError(err, moduleUrl) {
 function loadTab() {
   try {
     const t = localStorage.getItem(MOBILE_TAB_KEY);
+    if (t === 'groups') {
+      try {
+        localStorage.setItem('dashbirdMobileNetworkSection', 'groups');
+        localStorage.setItem(MOBILE_TAB_KEY, 'network');
+      } catch {
+        /* ignore */
+      }
+      return 'network';
+    }
     if (
       t === 'notes' ||
       t === 'network' ||
       t === 'events' ||
-      t === 'groups' ||
       t === 'tasks' ||
-      t === 'gmail'
+      t === 'gmail' ||
+      t === 'now'
     ) {
       return t;
     }
@@ -78,7 +87,16 @@ function saveTab(tab) {
 }
 
 /**
- * Lean mobile shell: Notes | Tasks | Mail | Events | Contacts | Groups.
+ * @param {string} next
+ * @returns {import('../lib/mobile-history.js').MobileTab}
+ */
+function canonicalTab(next) {
+  return next === 'groups' ? 'network' : /** @type {import('../lib/mobile-history.js').MobileTab} */ (next);
+}
+
+/**
+ * Lean mobile shell: Now | Notes | Tasks | Mail | Events | Contacts.
+ * Groups and the tool library live inside Contacts.
  * @param {{
  *   tabsRoot?: HTMLElement | null,
  *   notesRoot?: HTMLElement | null,
@@ -100,14 +118,15 @@ export function mountMobileShell(mounts = {}) {
   const groupsRoot = mounts.groupsRoot || document.getElementById('mount-mobile-groups');
   const tasksRoot = mounts.tasksRoot || document.getElementById('mount-mobile-tasks');
   const gmailRoot = mounts.gmailRoot || document.getElementById('mount-mobile-gmail');
+  const nowRoot = mounts.nowRoot || document.getElementById('mount-mobile-now');
   if (
     !tabsRoot ||
     !notesRoot ||
     !networkRoot ||
     !eventsRoot ||
-    !groupsRoot ||
     !tasksRoot ||
-    !gmailRoot
+    !gmailRoot ||
+    !nowRoot
   ) {
     return;
   }
@@ -119,9 +138,9 @@ export function mountMobileShell(mounts = {}) {
   let notesMounted = false;
   let networkMounted = false;
   let eventsMounted = false;
-  let groupsMounted = false;
   let tasksMounted = false;
   let gmailMounted = false;
+  let nowMounted = false;
 
   const notesBtn = document.createElement('button');
   notesBtn.type = 'button';
@@ -148,12 +167,14 @@ export function mountMobileShell(mounts = {}) {
   networkBtn.className = 'mobile-shell__tab mobile-shell__tab--contacts';
   networkBtn.textContent = 'Contacts';
 
-  const groupsBtn = document.createElement('button');
-  groupsBtn.type = 'button';
-  groupsBtn.className = 'mobile-shell__tab mobile-shell__tab--groups';
-  groupsBtn.textContent = 'Groups';
+  if (groupsRoot) groupsRoot.hidden = true;
 
-  tabsRoot.append(notesBtn, tasksBtn, gmailBtn, eventsBtn, networkBtn, groupsBtn);
+  const nowBtn = document.createElement('button');
+  nowBtn.type = 'button';
+  nowBtn.className = 'mobile-shell__tab mobile-shell__tab--now';
+  nowBtn.textContent = 'Now';
+
+  tabsRoot.append(nowBtn, notesBtn, tasksBtn, gmailBtn, eventsBtn, networkBtn);
 
   function syncTabs() {
     notesBtn.classList.toggle('mobile-shell__tab--active', tab === 'notes');
@@ -161,19 +182,19 @@ export function mountMobileShell(mounts = {}) {
     gmailBtn.classList.toggle('mobile-shell__tab--active', tab === 'gmail');
     eventsBtn.classList.toggle('mobile-shell__tab--active', tab === 'events');
     networkBtn.classList.toggle('mobile-shell__tab--active', tab === 'network');
-    groupsBtn.classList.toggle('mobile-shell__tab--active', tab === 'groups');
+    nowBtn.classList.toggle('mobile-shell__tab--active', tab === 'now');
     notesBtn.setAttribute('aria-pressed', tab === 'notes' ? 'true' : 'false');
     tasksBtn.setAttribute('aria-pressed', tab === 'tasks' ? 'true' : 'false');
     gmailBtn.setAttribute('aria-pressed', tab === 'gmail' ? 'true' : 'false');
     eventsBtn.setAttribute('aria-pressed', tab === 'events' ? 'true' : 'false');
     networkBtn.setAttribute('aria-pressed', tab === 'network' ? 'true' : 'false');
-    groupsBtn.setAttribute('aria-pressed', tab === 'groups' ? 'true' : 'false');
+    nowBtn.setAttribute('aria-pressed', tab === 'now' ? 'true' : 'false');
     notesRoot.hidden = tab !== 'notes';
     tasksRoot.hidden = tab !== 'tasks';
     gmailRoot.hidden = tab !== 'gmail';
     eventsRoot.hidden = tab !== 'events';
     networkRoot.hidden = tab !== 'network';
-    groupsRoot.hidden = tab !== 'groups';
+    nowRoot.hidden = tab !== 'now';
   }
 
   /**
@@ -257,25 +278,6 @@ export function mountMobileShell(mounts = {}) {
     }
   }
 
-  async function ensureGroups() {
-    if (groupsMounted) return;
-    groupsMounted = true;
-    groupsRoot.replaceChildren();
-    const status = document.createElement('p');
-    status.className = 'mobile-shell__status';
-    status.textContent = 'Loading groups…';
-    groupsRoot.append(status);
-    try {
-      const { mountNetworkGroupsMobile } = await import(
-        `./network-groups-mobile.js?v=${MOBILE_PANELS_V}`
-      );
-      mountNetworkGroupsMobile(groupsRoot);
-    } catch (e) {
-      status.textContent = `Groups failed: ${e?.message || e}`;
-      groupsMounted = false;
-    }
-  }
-
   async function ensureTasks() {
     if (tasksMounted) return;
     tasksMounted = true;
@@ -295,6 +297,24 @@ export function mountMobileShell(mounts = {}) {
     } catch (e) {
       status.textContent = `Tasks failed: ${e?.message || e}`;
       tasksMounted = false;
+    }
+  }
+
+  async function ensureNow() {
+    if (nowMounted) return;
+    nowMounted = true;
+    nowRoot.replaceChildren();
+    const status = document.createElement('p');
+    status.className = 'mobile-shell__status';
+    status.textContent = 'Loading now…';
+    nowRoot.append(status);
+    try {
+      const { mountNow } = await import(`./now.js?v=${MOBILE_PANELS_V}`);
+      nowRoot.replaceChildren();
+      mountNow(nowRoot, { device: 'phone' });
+    } catch (e) {
+      status.textContent = `Now failed: ${e?.message || e}`;
+      nowMounted = false;
     }
   }
 
@@ -322,18 +342,18 @@ export function mountMobileShell(mounts = {}) {
    * @param {{ fromHistory?: boolean }} [opts]
    */
   async function setTab(next, opts = {}) {
-    tab = next;
+    tab = canonicalTab(next);
     saveTab(tab);
     syncTabs();
     if (tab === 'notes') {
       await ensureNotes();
       document.dispatchEvent(new CustomEvent('dashbird:mobile-nav', { detail: { tab: 'notes', pane: 'list' } }));
     } else if (tab === 'network') await ensureNetwork();
-    else if (tab === 'groups') await ensureGroups();
     else if (tab === 'tasks') {
       await ensureTasks();
       document.dispatchEvent(new CustomEvent('dashbird:mobile-nav', { detail: { tab: 'tasks', pane: 'list' } }));
     } else if (tab === 'gmail') await ensureGmail();
+    else if (tab === 'now') await ensureNow();
     else await ensureEvents();
   }
 
@@ -342,18 +362,19 @@ export function mountMobileShell(mounts = {}) {
    */
   function onTabClick(next) {
     if (isMobileNavApplying()) return;
+    /** @type {import('../lib/mobile-history.js').MobileNavState} */
+    const frame = { dashbirdMobile: true, tab: next, pane: 'list' };
+    // Re-tapping Contacts returns to the people list. Coming back from another
+    // shell tab keeps the last Contacts section (Groups / More) via history spread.
+    if (next === 'network' && next === tab) frame.section = 'contacts';
     if (next === tab) {
-      pushMobileNav({ tab: next, pane: 'list' });
-      document.dispatchEvent(
-        new CustomEvent('dashbird:mobile-nav', { detail: { tab: next, pane: 'list' } }),
-      );
+      pushMobileNav(frame);
+      document.dispatchEvent(new CustomEvent('dashbird:mobile-nav', { detail: frame }));
       return;
     }
-    pushMobileNav({ tab: next, pane: 'list' });
+    pushMobileNav(frame);
     void setTab(next).then(() => {
-      document.dispatchEvent(
-        new CustomEvent('dashbird:mobile-nav', { detail: { tab: next, pane: 'list' } }),
-      );
+      document.dispatchEvent(new CustomEvent('dashbird:mobile-nav', { detail: frame }));
     });
   }
 
@@ -361,30 +382,40 @@ export function mountMobileShell(mounts = {}) {
 
   setMobileNavApplyHandler((state) =>
     runMobileNavApply(state, async (s) => {
-      if (s.tab !== tab) await setTab(s.tab, { fromHistory: true });
+      const next = canonicalTab(s.tab);
+      if (next !== tab) await setTab(next, { fromHistory: true });
       document.dispatchEvent(new CustomEvent('dashbird:mobile-nav', { detail: s }));
     }),
   );
 
   notesBtn.addEventListener('click', () => onTabClick('notes'));
+  nowBtn.addEventListener('click', () => onTabClick('now'));
   tasksBtn.addEventListener('click', () => onTabClick('tasks'));
   gmailBtn.addEventListener('click', () => onTabClick('gmail'));
   eventsBtn.addEventListener('click', () => onTabClick('events'));
   networkBtn.addEventListener('click', () => onTabClick('network'));
-  groupsBtn.addEventListener('click', () => onTabClick('groups'));
 
   document.addEventListener('dashbird:mobile-goto', (e) => {
     const d = e.detail;
     if (!d?.tab) return;
+    const tabName = canonicalTab(d.tab);
+    /** @type {'contacts' | 'groups' | 'more' | undefined} */
+    let section = d.section;
+    if (d.tab === 'groups') section = section || 'groups';
+    if (tabName === 'network' && !section) {
+      section = d.pane === 'group' ? 'groups' : 'contacts';
+    }
     const frame = {
-      tab: d.tab,
+      dashbirdMobile: true,
+      tab: tabName,
       pane: d.pane || 'list',
+      section,
       contactId: d.contactId,
       groupId: d.groupId,
       projectId: d.projectId,
     };
     pushMobileNav(/** @type {import('../lib/mobile-history.js').MobileNavState} */ (frame));
-    void setTab(d.tab).then(() => {
+    void setTab(tabName).then(() => {
       document.dispatchEvent(new CustomEvent('dashbird:mobile-nav', { detail: frame }));
     });
   });

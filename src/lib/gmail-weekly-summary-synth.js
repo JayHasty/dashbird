@@ -4,6 +4,8 @@
  * otherwise heuristic triage + digest. Cadence: bootstrap, then every 30 minutes.
  */
 import { loadGmailDailySummaryGuide } from './gmail-daily-summary-guide-store.js';
+import { anthropicApiKey } from './anthropic-chat.js';
+import { presentEmailText } from './email-plain-text.js';
 import {
   classifyGmailDailySummaryMessages,
   heuristicSynthParsed,
@@ -76,12 +78,12 @@ function envFirst(env, keys) {
  * @param {NodeJS.ProcessEnv} [env]
  */
 function openRouterKey(env = process.env) {
-  return String(env.OPENROUTER_API_KEY || '').trim();
+  return anthropicApiKey(env);
 }
 
 /**
- * Daily Summary can run without OpenRouter (heuristic triage + digest).
- * Set GMAIL_DAILY_SUMMARY_LLM=0 to never send mail to OpenRouter.
+ * Daily Summary can run without a model (heuristic triage + digest).
+ * Set GMAIL_DAILY_SUMMARY_LLM=0 to never send mail to Anthropic.
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function dailySummaryLlmEnabled(env = process.env) {
@@ -225,8 +227,12 @@ Rules:
 - items: 0-12 concrete next actions. Skip pure FYI.
 - NEVER create items for calendar events, RSVPs, info sessions, workshops, meetups, hackathons, parties, or fellowship sessions.
 - NEVER create items for account verification, sign-in links, magic links, OTP/security codes, or "verify your email/account" messages.
+- NEVER create items for receipts, paid invoices, "you sent/received money" confirmations, or transfer-processing notices.
+- NEVER create items for account statements, bank or credit-card statements, or "your bill is available" mail unless something is past due or payment failed.
+- NEVER create items for account-change FYI (new email address added, password changed) unless the mail asks Jay to confirm it was not them.
+- NEVER create items for appointment reminders, requests to review or rate an order, prescription pickup, terms or policy updates, Google Calendar notifications, Slack unread digests, or subscription renewal reminders when nothing is past due.
 - company: REQUIRED. Short org/brand making the request (e.g. "PayPal", "Experian", "Google"). Prefer the company over a person's name. Use the From header / body; never leave blank when identifiable.
-- detail: 1-2 short sentences. MUST name that company/org (who is asking) so the ask is never anonymous. Example: "PayPal: June statement is ready — log in to review."
+- detail: 1-2 short plain sentences. MUST name that company/org (who is asking) so the ask is never anonymous. Example: "PayPal: a payment is past due — log in to pay." Never include HTML, CSS, @font-face, style blocks, or entities like &#x27;.
 - Deduplicate: if the same company/sender sends multiple emails about the same ask, create ONE item and cite only the most recent message in sourceRefs. Do not list repeats. Distinct asks stay separate (e.g. two different workspace deletion reminders).
 - Follow the email ingestion guide below when deciding which mail becomes items. Learned preference bullets override generic rules when they conflict.
 - Repeated similar 👎 patterns under Prefer less are treated as stronger exclusion; promoted Soft skip / Never show lines in the guide are hard rules.
@@ -255,10 +261,7 @@ ${feedbackBlock ? `\n${feedbackBlock}\n` : ''}
  */
 function buildUserPrompt(messages) {
   const lines = messages.slice(0, MAX_MESSAGES_FOR_PROMPT).map((m, i) => {
-    const excerpt = String(m.text || m.snippet || '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, EXCERPT_CAP);
+    const excerpt = presentEmailText(m.text || m.snippet || '', EXCERPT_CAP);
     return [
       `#${i + 1}`,
       `mailbox=${m.mailbox}`,
@@ -328,10 +331,10 @@ export function guessCompanyFromFrom(from) {
  */
 export function ensureDetailNamesCompany(detail, company) {
   const org = String(company || '').trim();
-  const body = String(detail || '').trim();
-  if (!org) return body.slice(0, 400);
-  if (!body) return `${org}: follow up on their request.`.slice(0, 400);
-  if (body.toLowerCase().includes(org.toLowerCase())) return body.slice(0, 400);
+  const body = presentEmailText(detail, 400);
+  if (!org) return body;
+  if (!body) return '';
+  if (body.toLowerCase().includes(org.toLowerCase())) return body;
   return `${org}: ${body}`.slice(0, 400);
 }
 
@@ -346,7 +349,7 @@ function mapSynthItems(parsed, messages, guideMarkdown = '') {
   const items = [];
   for (const raw of Array.isArray(parsed?.items) ? parsed.items : []) {
     if (!raw || typeof raw !== 'object') continue;
-    const title = String(raw.title || '').trim().slice(0, 200);
+    const title = presentEmailText(raw.title, 200) || String(raw.title || '').trim().slice(0, 200);
     if (!title) continue;
     const refs = Array.isArray(raw.sourceRefs) ? raw.sourceRefs : [];
     /** @type {import('./gmail-weekly-summary-store.js').GmailWeeklySource[]} */

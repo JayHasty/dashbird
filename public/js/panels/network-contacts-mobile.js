@@ -417,7 +417,168 @@ export function mountNetworkContactsMobile(root) {
   status.className = 'mobile-network__status';
   status.textContent = 'Loading…';
 
-  root.append(toolbar, selectionBar, status, listPane, detailPane);
+  const contactsSection = document.createElement('div');
+  contactsSection.className = 'mobile-network__section';
+  contactsSection.append(toolbar, selectionBar, status, listPane, detailPane);
+
+  const groupsSection = document.createElement('div');
+  groupsSection.className = 'mobile-network__section';
+  groupsSection.hidden = true;
+
+  const moreSection = document.createElement('div');
+  moreSection.className = 'mobile-network__section mobile-network__section--more';
+  moreSection.hidden = true;
+
+  const subtabs = document.createElement('div');
+  subtabs.className = 'mobile-network__subtabs';
+  subtabs.setAttribute('role', 'tablist');
+  subtabs.setAttribute('aria-label', 'Contacts sections');
+
+  /**
+   * @param {'contacts' | 'groups' | 'more'} id
+   * @param {string} label
+   */
+  function makeSubtab(id, label) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `mobile-network__subtab mobile-network__subtab--${id}`;
+    btn.dataset.section = id;
+    btn.textContent = label;
+    btn.setAttribute('role', 'tab');
+    btn.addEventListener('click', () => onSubtab(id));
+    return btn;
+  }
+
+  const contactsSubtab = makeSubtab('contacts', 'Contacts');
+  const groupsSubtab = makeSubtab('groups', 'Groups');
+  const moreSubtab = makeSubtab('more', 'More');
+  subtabs.append(contactsSubtab, groupsSubtab, moreSubtab);
+  root.append(subtabs, contactsSection, groupsSection, moreSection);
+
+  const SECTION_KEY = 'dashbirdMobileNetworkSection';
+  /** @type {'contacts' | 'groups' | 'more'} */
+  let section = 'contacts';
+  let groupsPaneMounted = false;
+  let libraryMounted = false;
+
+  /**
+   * @param {'contacts' | 'groups' | 'more'} next
+   */
+  function persistSection(next) {
+    try {
+      localStorage.setItem(SECTION_KEY, next);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function ensureGroupsPane() {
+    if (groupsPaneMounted) return;
+    groupsPaneMounted = true;
+    const statusEl = document.createElement('p');
+    statusEl.className = 'mobile-network__status';
+    statusEl.textContent = 'Loading groups…';
+    groupsSection.replaceChildren(statusEl);
+    try {
+      const { mountNetworkGroupsMobile } = await import(
+        './network-groups-mobile.js?v=contacts-subtabs-20261215a',
+      );
+      mountNetworkGroupsMobile(groupsSection);
+    } catch (e) {
+      groupsPaneMounted = false;
+      statusEl.textContent = `Groups failed: ${e?.message || e}`;
+      groupsSection.replaceChildren(statusEl);
+    }
+  }
+
+  async function ensureLibraryPane() {
+    if (libraryMounted) return;
+    libraryMounted = true;
+    const statusEl = document.createElement('p');
+    statusEl.className = 'mobile-network__status';
+    statusEl.textContent = 'Loading library…';
+    moreSection.replaceChildren(statusEl);
+    try {
+      const { mountToolLibrary } = await import('./tool-library.js?v=contacts-subtabs-20261215a');
+      const mount = document.createElement('div');
+      mount.className = 'mobile-network__library';
+      moreSection.replaceChildren(mount);
+      mountToolLibrary(mount);
+    } catch (e) {
+      libraryMounted = false;
+      statusEl.textContent = `Library failed: ${e?.message || e}`;
+      moreSection.replaceChildren(statusEl);
+    }
+  }
+
+  /**
+   * @param {'contacts' | 'groups' | 'more'} next
+   */
+  async function showSection(next) {
+    section = next;
+    persistSection(next);
+    contactsSubtab.classList.toggle('mobile-network__subtab--active', next === 'contacts');
+    groupsSubtab.classList.toggle('mobile-network__subtab--active', next === 'groups');
+    moreSubtab.classList.toggle('mobile-network__subtab--active', next === 'more');
+    contactsSubtab.setAttribute('aria-selected', next === 'contacts' ? 'true' : 'false');
+    groupsSubtab.setAttribute('aria-selected', next === 'groups' ? 'true' : 'false');
+    moreSubtab.setAttribute('aria-selected', next === 'more' ? 'true' : 'false');
+    contactsSection.hidden = next !== 'contacts';
+    groupsSection.hidden = next !== 'groups';
+    moreSection.hidden = next !== 'more';
+    if (next === 'groups') await ensureGroupsPane();
+    if (next === 'more') await ensureLibraryPane();
+  }
+
+  /**
+   * @param {'contacts' | 'groups' | 'more'} next
+   */
+  function onSubtab(next) {
+    if (isMobileNavApplying()) return;
+    if (section === 'contacts' && next !== 'contacts' && !detailPane.hidden && dirty) {
+      if (!confirm('Discard unsaved changes?')) return;
+      dirty = false;
+    }
+    pushMobileNav({ tab: 'network', section: next, pane: 'list' });
+    void showSection(next).then(() => {
+      document.dispatchEvent(
+        new CustomEvent('dashbird:mobile-nav', {
+          detail: { dashbirdMobile: true, tab: 'network', section: next, pane: 'list' },
+        }),
+      );
+    });
+  }
+
+  /**
+   * @param {any} s
+   * @returns {'contacts' | 'groups' | 'more' | null}
+   */
+  function sectionFromNav(s) {
+    if (!s) return null;
+    if (s.tab === 'groups') return 'groups';
+    if (s.tab !== 'network') return null;
+    if (s.section === 'groups' || s.section === 'more' || s.section === 'contacts') return s.section;
+    if (s.pane === 'group') return 'groups';
+    return 'contacts';
+  }
+
+  /**
+   * @returns {'contacts' | 'groups' | 'more'}
+   */
+  function initialSection() {
+    const s = history.state;
+    const fromNav = sectionFromNav(s?.dashbirdMobile ? s : null);
+    if (s?.dashbirdMobile && (s.tab === 'network' || s.tab === 'groups') && fromNav) return fromNav;
+    try {
+      const savedTab = localStorage.getItem('dashbirdMobileTab');
+      if (savedTab === 'groups') return 'groups';
+      const saved = localStorage.getItem(SECTION_KEY);
+      if (saved === 'groups' || saved === 'more' || saved === 'contacts') return saved;
+    } catch {
+      /* ignore */
+    }
+    return 'contacts';
+  }
 
   /** @type {object[]} */
   let contacts = [];
@@ -930,7 +1091,7 @@ export function mountNetworkContactsMobile(root) {
     return {
       displayName: String(fd.get('displayName') || '').trim(),
       nickname: String(fd.get('nickname') || '').trim(),
-      memoryJog: String(fd.get('memoryJog') || '').trim().slice(0, 80),
+      memoryJog: String(fd.get('memoryJog') || '').trim().slice(0, 2000),
       title: String(fd.get('title') || '').trim(),
       org: String(fd.get('org') || '').trim(),
       kinds: kindsSel.length ? kindsSel : ['friend'],
@@ -1024,7 +1185,7 @@ export function mountNetworkContactsMobile(root) {
     detailPane.replaceChildren();
 
     if (!opts.fromHistory && !isMobileNavApplying()) {
-      pushMobileNav({ tab: 'network', pane: 'contact', contactId: String(c.id) });
+      pushMobileNav({ tab: 'network', section: 'contacts', pane: 'contact', contactId: String(c.id) });
     }
 
     /** @type {object} */
@@ -1549,8 +1710,9 @@ export function mountNetworkContactsMobile(root) {
       field('Name', 'displayName', current.displayName || ''),
       field('Nickname', 'nickname', current.nickname || ''),
       field('Memory jog', 'memoryJog', current.memoryJog || '', {
-        placeholder: '1–2 words to remember who',
-        maxLength: 80,
+        rows: 4,
+        placeholder: 'A note to remember who they are',
+        maxLength: 2000,
       }),
       field(NETWORK_LABELS.location, 'location', current.location || ''),
       field('Birthday', 'birthday', formatContactBirthday(current), {
@@ -1960,6 +2122,7 @@ export function mountNetworkContactsMobile(root) {
   }
 
   applyDefaultPeopleFiltersToUi();
+  void showSection(initialSection());
   void load();
 
   onContactTaskDone(({ contactId, taskId, done }) => {
@@ -1981,7 +2144,10 @@ export function mountNetworkContactsMobile(root) {
 
   document.addEventListener('dashbird:mobile-nav', (e) => {
     const s = e.detail;
-    if (!s || s.tab !== 'network') return;
+    const next = sectionFromNav(s);
+    if (!next) return;
+    void showSection(next);
+    if (next !== 'contacts') return;
     if (s.pane === 'list') {
       showList();
       renderList();

@@ -355,8 +355,11 @@ export async function fetchMeetupPinnedEvents(env = process.env, opts = {}) {
   const pins = await loadMeetupGroupPins();
   try {
     const { resolveActiveLocation } = await import('./resolve-active-location.js');
+    const { selectEventsSearchTargetsFromActive } = await import('./events-finder-geo.js');
     const active = await resolveActiveLocation({ env });
-    if (active.mode === 'preview' || active.mode === 'away') {
+    // NYC group pages only while preview/away is actually New York.
+    // A saved NY profile, or an away stay in some other city, does not fetch these.
+    if (selectEventsSearchTargetsFromActive(active).includeNycMeetupPins) {
       const nyc = await loadMeetupGroupPins(PINS_DOC_NYC);
       const seen = new Set(pins);
       for (const u of nyc) {

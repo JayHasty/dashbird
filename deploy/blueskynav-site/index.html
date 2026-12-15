@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071422">
+  <title>BlueSky Nav</title>
+  <meta name="description" content="See the weather you will drive through, from departure to arrival.">
+  <style>
+    :root {
+      color-scheme: dark;
+      --navy: #071422;
+      --ink: #0e1c2e;
+      --horizon: #16324a;
+      --cloud: #e7f0fa;
+      --mist: #c5d4e4;
+      --sky: #7ec8e3;
+      --sun: #f0b429;
+      --outline: #3d5a73;
+      --error: #ffb4ab;
+      --clear: #3ddc97;
+    }
+    * { box-sizing: border-box; }
+    html { height: 100%; }
+    body {
+      min-height: 100%;
+      min-height: 100dvh;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      font: 16px/1.45 system-ui, sans-serif;
+      background: var(--navy);
+      color: var(--cloud);
+      -webkit-text-size-adjust: 100%;
+    }
+    main {
+      width: min(640px, 100%);
+      margin: auto;
+      padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+    .mark { margin: 0; color: var(--sun); font-size: 14px; font-weight: 600; letter-spacing: 0.02em; }
+    h1 { margin: 8px 0 6px; font-size: clamp(28px, 8vw, 34px); font-weight: 600; letter-spacing: -0.4px; line-height: 1.15; }
+    .lede { margin: 0; color: var(--mist); }
+    form { display: grid; gap: 12px; margin-top: 20px; }
+    label { display: grid; gap: 6px; color: var(--mist); font-size: 14px; font-weight: 500; }
+    input {
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 14px;
+      border: 1px solid var(--outline);
+      border-radius: 12px;
+      background: var(--ink);
+      color: var(--cloud);
+      font: 16px/1.3 system-ui, sans-serif;
+    }
+    input:focus { outline: 2px solid var(--sky); outline-offset: 1px; }
+    .actions { display: grid; gap: 10px; }
+    button {
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 16px;
+      border: 0;
+      border-radius: 20px;
+      background: var(--sky);
+      color: #04202c;
+      font: 600 16px/1.2 system-ui, sans-serif;
+      cursor: pointer;
+    }
+    button.ghost { background: transparent; color: var(--sky); border: 1px solid var(--outline); }
+    button:disabled { opacity: 0.6; }
+    #result { margin-top: 8px; }
+    .summary { margin: 18px 0 8px; }
+    .summary .when { margin: 0; color: var(--mist); }
+    .summary h2 { margin: 2px 0; font-size: clamp(22px, 6vw, 28px); font-weight: 600; letter-spacing: -0.3px; }
+    .summary .stats { margin: 0; color: var(--mist); }
+    article {
+      display: grid;
+      grid-template-columns: 5.75rem minmax(0, 1fr);
+      column-gap: 12px;
+      align-items: start;
+      margin: 8px 0;
+      padding: 14px;
+      border-radius: 16px;
+      background: var(--horizon);
+    }
+    .clock { margin: 0; color: var(--sun); font-weight: 600; white-space: nowrap; }
+    .words { min-width: 0; }
+    .skyline { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; font-weight: 600; }
+    .temp { margin: 0; flex: none; font-weight: 600; }
+    .icon { margin-right: 6px; }
+    .roads, .fact { margin: 2px 0 0; color: var(--mist); }
+    .caution { color: var(--sun); font-weight: 600; }
+    .severe { color: var(--error); font-weight: 600; }
+    button.warn {
+      width: auto;
+      min-height: 44px;
+      margin-top: 8px;
+      padding: 6px;
+      display: inline-flex;
+      align-items: center;
+      background: transparent;
+      color: inherit;
+      border-radius: 8px;
+    }
+    button.warn svg { width: 32px; height: 32px; display: block; }
+    dialog {
+      width: min(520px, calc(100% - 24px));
+      max-height: calc(100% - 24px);
+      margin: auto;
+      border: 0;
+      border-radius: 16px;
+      background: var(--ink);
+      color: var(--cloud);
+      padding: 16px;
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+    dialog h2 { margin: 12px 0 4px; font-size: 22px; }
+    dialog p { margin: 4px 0; white-space: pre-wrap; }
+    .fine { margin: 16px 0 0; color: var(--mist); font-size: 14px; }
+    #error { margin: 8px 0 0; }
+  </style>
+</head>
+<body>
+<main>
+  <p class="mark">BlueSky Nav</p>
+  <h1>Where are you driving?</h1>
+  <p class="lede">Paste an address, or drop in a Google Maps pin. Each person on this page gets their own route.</p>
+  <form id="trip">
+    <label>Origin<input id="origin" required value="Downtown Philadelphia, PA" autocomplete="off" enterkeyhint="next" placeholder="Address or Google Maps pin" spellcheck="false"></label>
+    <label>Destination<input id="destination" required value="Downtown Asheville, NC" autocomplete="off" enterkeyhint="go" placeholder="Address or Google Maps pin" spellcheck="false"></label>
+    <div class="actions">
+      <button type="button" class="ghost" id="demo">Use demo route</button>
+      <button type="submit" id="go">Show route weather</button>
+    </div>
+  </form>
+  <p id="error" class="severe" hidden></p>
+  <section id="result" hidden></section>
+  <dialog id="advisory"></dialog>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+
+$("demo").onclick = () => {
+  $("origin").value = "Downtown Philadelphia, PA";
+  $("destination").value = "Downtown Asheville, NC";
+};
+
+for (const id of ["origin", "destination"]) {
+  const input = $(id);
+  input.addEventListener("dragover", (event) => event.preventDefault());
+  input.addEventListener("drop", (event) => {
+    const text = event.dataTransfer.getData("text/uri-list") || event.dataTransfer.getData("text/plain");
+    if (!text.trim()) return;
+    event.preventDefault();
+    input.value = text.trim();
+  });
+}
+
+$("trip").onsubmit = async (event) => {
+  event.preventDefault();
+  $("go").disabled = true;
+  $("go").textContent = "Looking up the route…";
+  $("error").hidden = true;
+  try {
+    const from = await findPlace($("origin").value.trim());
+    const to = await findPlace($("destination").value.trim());
+    if (from.label) $("origin").value = from.label;
+    if (to.label) $("destination").value = to.label;
+    render(await plan(from, to));
+  } catch (error) {
+    $("result").hidden = true;
+    $("error").hidden = false;
+    $("error").textContent = error.message || "The route could not be loaded.";
+  } finally {
+    $("go").disabled = false;
+    $("go").textContent = "Show route weather";
+  }
+};
+
+const WARNING = "<svg viewBox='0 0 32 32' aria-hidden='true'><path d='M16 3 L30 28 H2 Z' fill='#F5C518' stroke='#1C1400' stroke-width='1.6' stroke-linejoin='round'/><path d='M16 12 V20' stroke='#1C1400' stroke-width='2.4' stroke-linecap='round'/><circle cx='16' cy='24' r='1.7' fill='#1C1400'/></svg>";
+let shownAlerts = [];
+
+$("result").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-alert]");
+  if (!button) return;
+  openAdvisory(shownAlerts[Number(button.dataset.alert)] || []);
+});
+
+function render(trip) {
+  shownAlerts = trip.stops.map((stop) => stop.alerts);
+  $("result").hidden = false;
+  $("result").innerHTML =
+    "<div class='summary'><p class='when'>Leave " + esc(trip.leave) + "</p><h2>Arrive " + esc(trip.arrive) + "</h2><p class='stats'>" +
+    esc(trip.hours) + " · " + esc(trip.miles) + "</p></div>" +
+    trip.stops.map((stop, index) =>
+      "<article><p class='clock'>" + esc(stop.when) + "</p><div class='words'>" +
+      "<p class='skyline'><span><span class='icon' aria-hidden='true'>" + stop.icon + "</span>" + esc(stop.condition) + "</span><span class='temp'>" + esc(stop.temp) + "</span></p>" +
+      (stop.roads ? "<p class='roads " + stop.roadTone + "'>" + esc(stop.roads) + "</p>" : "") +
+      [stop.rain, stop.wind, stop.clouds].filter(Boolean).map((line) => "<p class='fact'>" + esc(line) + "</p>").join("") +
+      (stop.visibility ? "<p class='fact " + stop.visTone + "'>" + esc(stop.visibility) + "</p>" : "") +
+      (stop.alerts.length ? "<button type='button' class='warn' data-alert='" + index + "' aria-label='" + esc(stop.alerts[0].event) + "'>" + WARNING + "</button>" : "") +
+      "</div></article>"
+    ).join("") +
+    "<p class='fine'>The route comes from OpenStreetMap. The forecast comes from Open-Meteo. A local advisory comes from the National Weather Service. A Google Maps pin link is opened only to read the place it points to. This page does not ask you to sign in.</p>";
+}
+
+function openAdvisory(alerts) {
+  const dialog = $("advisory");
+  dialog.innerHTML = alerts.map((alert) =>
+    "<h2>" + esc(alert.event) + "</h2>" +
+    (alert.headline && alert.headline.toLowerCase() !== alert.event.toLowerCase() ? "<p>" + esc(alert.headline) + "</p>" : "") +
+    (alert.area ? "<p class='fact'>" + esc(alert.area) + "</p>" : "") +
+    (alert.description ? "<p>" + esc(alert.description) + "</p>" : "") +
+    (alert.instruction ? "<h2>What to do</h2><p>" + esc(alert.instruction) + "</p>" : "")
+  ).join("") + "<form method='dialog'><button type='submit'>Close</button></form>";
+  dialog.showModal();
+}
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+}
+
+async function plan(from, to) {
+  const route = await drive(from, to);
+  const samples = sampleRoute(route.coordinates, route.durationSeconds, Date.now());
+  const [weather, alerts] = await Promise.all([
+    forecast(samples),
+    Promise.all(samples.map(advisoriesAt)),
+  ]);
+  const stops = samples.map((sample, index) => {
+      const sky = weather[index];
+      const roads = sky ? roadWords(sky) : [];
+      const visibility = sky ? visibilityWords(sky) : null;
+      return {
+        when: new Date(sample.eta).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+        temp: sky ? Math.round(sky.tempF) + "°F" : "—",
+        icon: weatherSymbol(sky && sky.code),
+        condition: sky ? weatherLabel(sky.code) : "Forecast unavailable",
+        roads: roads.map((item) => item.label).join(" · "),
+        roadTone: worstTone(roads),
+        rain: sky ? rainLine(sky) : "",
+        wind: sky ? windLine(sky) : "",
+        clouds: sky && sky.cloud != null ? "clouds " + Math.round(sky.cloud) + "%" : "",
+        visibility: visibility ? visibility.label : "",
+        visTone: visibility ? visibility.tone : "",
+        alerts: alerts[index] || [],
+      };
+  });
+  return {
+    miles: Math.round(route.distanceMeters / 1609.344) + " miles",
+    hours: formatDuration(route.durationSeconds),
+    leave: stops[0].when,
+    arrive: stops[stops.length - 1].when,
+    stops,
+  };
+}
+
+async function findPlace(query) {
+  const pin = interpret(query);
+  if (pin && pin.short) {
+    const response = await fetch("/pin?url=" + encodeURIComponent(pin.short));
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.url) throw new Error(payload.error || "That Google pin link could not be opened.");
+    const expanded = interpret(payload.url);
+    if (expanded && expanded.lat != null) return expanded;
+    if (expanded && expanded.search) return geocode(expanded.search, expanded.label || expanded.search);
+    throw new Error("That Google pin did not include a place.");
+  }
+  if (pin && pin.lat != null) return pin;
+  if (pin && pin.search) return geocode(pin.search, pin.label || pin.search);
+  if (/maps\.app\.goo\.gl|goo\.gl\/maps|google\.[^\s]+\/maps/i.test(query)) {
+    throw new Error("That Google pin did not include a place.");
+  }
+  return geocode(query, "");
+}
+
+function interpret(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return null;
+  if (raw.toLowerCase().startsWith("geo:")) return parseDecimal(raw.slice(4).split(";")[0]);
+  const urlMatch = raw.match(/https?:\/\/[^\s<>"']+/i);
+  if (urlMatch) return interpretUrl(urlMatch[0].replace(/[),.;]+$/, ""));
+  return parseDegrees(raw) || parseDecimal(raw) || parsePlusCode(raw);
+}
+
+function interpretUrl(value) {
+  let url;
+  try { url = new URL(value); } catch (error) { return null; }
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "maps.app.goo.gl" || (host === "goo.gl" && url.pathname.startsWith("/maps/"))) {
+    return { short: url.toString() };
+  }
+  const google = host === "google.com" || host.endsWith(".google.com") || host === "maps.google.com";
+  if (!google && !rawGeo(value)) return null;
+  if (value.toLowerCase().startsWith("geo:")) return parseDecimal(value.slice(4));
+  const precise = url.href.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+  if (precise) return point(Number(precise[1]), Number(precise[2]));
+  for (const key of ["q", "query", "ll", "center", "sll", "destination", "daddr"]) {
+    const found = coordinateOrSearch(url.searchParams.get(key));
+    if (found) return found;
+  }
+  const at = url.href.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+  const place = url.pathname.match(/\/(?:place|search)\/([^/@]+)/);
+  if (place) {
+    const name = decodeURIComponent(place[1]).replace(/\+/g, " ").trim();
+    const named = coordinateOrSearch(name);
+    if (named && named.lat != null) return named;
+    if (at) return point(Number(at[1]), Number(at[2]));
+    if (named) return named;
+  }
+  if (at) return point(Number(at[1]), Number(at[2]));
+  const dir = url.pathname.match(/\/maps\/dir\/(.+)/);
+  if (dir) {
+    const stops = decodeURIComponent(dir[1]).split("/").map((part) => part.split("@")[0].trim()).filter((part) => part && part !== "data");
+    const last = stops[stops.length - 1];
+    if (last) return coordinateOrSearch(last.replace(/\+/g, " "));
+  }
+  return null;
+}
+
+function coordinateOrSearch(value) {
+  if (!value) return null;
+  const text = value.replace(/\+/g, " ").trim();
+  return parseDecimal(text) || parseDegrees(text) || parsePlusCode(text) || (text ? { search: text, label: text } : null);
+}
+
+function rawGeo(value) {
+  return value.toLowerCase().startsWith("geo:");
+}
+
+function point(lat, lon) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { lat, lon, label: lat.toFixed(5) + ", " + lon.toFixed(5) };
+}
+
+function parseDecimal(text) {
+  const match = String(text).trim().match(/^(-?\d{1,3}(?:\.\d+)?)\s*°?\s*([NSns])?\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*([EWew])?$/);
+  if (!match || !text.includes(".")) return null;
+  let lat = Number(match[1]);
+  let lon = Number(match[3]);
+  if (match[2] && match[2].toUpperCase() === "S") lat = -Math.abs(lat);
+  if (match[4] && match[4].toUpperCase() === "W") lon = -Math.abs(lon);
+  return point(lat, lon);
+}
+
+function parseDegrees(text) {
+  const match = String(text).trim().match(/^(\d{1,3})\s*[°º]\s*(\d{1,2})\s*['′]\s*(\d{1,2}(?:\.\d+)?)\s*(?:["″]\s*)?([NSns])\s*[, ]?\s*(\d{1,3})\s*[°º]\s*(\d{1,2})\s*['′]\s*(\d{1,2}(?:\.\d+)?)\s*(?:["″]\s*)?([EWew])$/);
+  if (!match) return null;
+  const lat = (Number(match[1]) + Number(match[2]) / 60 + Number(match[3]) / 3600) * (match[4].toUpperCase() === "S" ? -1 : 1);
+  const lon = (Number(match[5]) + Number(match[6]) / 60 + Number(match[7]) / 3600) * (match[8].toUpperCase() === "W" ? -1 : 1);
+  return point(lat, lon);
+}
+
+function parsePlusCode(text) {
+  const match = String(text).trim().toUpperCase().match(/^([23456789CFGHJMPQRVWX]{8}\+[23456789CFGHJMPQRVWX]{2,7})(?:\s+.*)?$/);
+  if (!match) return null;
+  const alphabet = "23456789CFGHJMPQRVWX";
+  const code = match[1].replace("+", "");
+  const pairLength = 10;
+  const encodingBase = 20;
+  const pairPrecision = Math.pow(encodingBase, 3);
+  const maxDigits = 15;
+  let normalLat = -90 * pairPrecision;
+  let normalLng = -180 * pairPrecision;
+  let gridLat = 0;
+  let gridLng = 0;
+  const paired = Math.min(code.length, pairLength);
+  let placeValue = Math.pow(encodingBase, pairLength / 2 - 1);
+  for (let i = 0; i < paired; i += 2) {
+    const latIndex = alphabet.indexOf(code.charAt(i));
+    const lonIndex = alphabet.indexOf(code.charAt(i + 1));
+    if (latIndex < 0 || lonIndex < 0) return null;
+    normalLat += latIndex * placeValue;
+    normalLng += lonIndex * placeValue;
+    if (i < paired - 2) placeValue /= encodingBase;
+  }
+  let latPrecision = placeValue / pairPrecision;
+  let lonPrecision = placeValue / pairPrecision;
+  const gridRows = 5;
+  const gridColumns = 4;
+  const gridLength = maxDigits - pairLength;
+  const finalLatPrecision = pairPrecision * Math.pow(gridRows, gridLength);
+  const finalLonPrecision = pairPrecision * Math.pow(gridColumns, gridLength);
+  if (code.length > pairLength) {
+    let rowPlace = Math.pow(gridRows, gridLength - 1);
+    let columnPlace = Math.pow(gridColumns, gridLength - 1);
+    const extra = Math.min(code.length, maxDigits);
+    for (let i = pairLength; i < extra; i++) {
+      const digit = alphabet.indexOf(code.charAt(i));
+      if (digit < 0) return null;
+      gridLat += Math.floor(digit / gridColumns) * rowPlace;
+      gridLng += (digit % gridColumns) * columnPlace;
+      if (i < extra - 1) {
+        rowPlace /= gridRows;
+        columnPlace /= gridColumns;
+      }
+    }
+    latPrecision = rowPlace / finalLatPrecision;
+    lonPrecision = columnPlace / finalLonPrecision;
+  }
+  const lat = normalLat / pairPrecision + gridLat / finalLatPrecision;
+  const lon = normalLng / pairPrecision + gridLng / finalLonPrecision;
+  return point(lat + latPrecision / 2, lon + lonPrecision / 2);
+}
+
+async function geocode(query, label) {
+  const response = await fetch("https://photon.komoot.io/api/?limit=1&q=" + encodeURIComponent(query));
+  if (!response.ok) throw new Error("The place search did not answer.");
+  const payload = await response.json();
+  const feature = payload.features && payload.features[0];
+  const coordinates = feature && feature.geometry && feature.geometry.coordinates;
+  if (!coordinates || coordinates.length < 2) throw new Error("No place matched “" + query + "”.");
+  return { lon: coordinates[0], lat: coordinates[1], label: label || "" };
+}
+
+async function drive(from, to) {
+  const url = "https://router.project-osrm.org/route/v1/driving/" +
+    from.lon + "," + from.lat + ";" + to.lon + "," + to.lat + "?overview=full&geometries=geojson";
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("The driving route did not answer.");
+  const payload = await response.json();
+  const route = payload.routes && payload.routes[0];
+  if (!route || payload.code !== "Ok") throw new Error("No driving route was found.");
+  return { distanceMeters: route.distance, durationSeconds: route.duration, coordinates: route.geometry.coordinates };
+}
+
+function sampleRoute(coordinates, durationSeconds, departMs) {
+  const count = Math.min(8, Math.max(3, Math.round(durationSeconds / 3600) + 1));
+  const last = coordinates.length - 1;
+  return Array.from({ length: count }, (_, index) => {
+    const fraction = count === 1 ? 0 : index / (count - 1);
+    const point = coordinates[Math.round(fraction * last)];
+    return { lon: point[0], lat: point[1], eta: departMs + durationSeconds * 1000 * fraction };
+  });
+}
+
+async function forecast(samples) {
+  const url = new URL("https://api.open-meteo.com/v1/forecast");
+  url.searchParams.set("latitude", samples.map((sample) => sample.lat.toFixed(4)).join(","));
+  url.searchParams.set("longitude", samples.map((sample) => sample.lon.toFixed(4)).join(","));
+  url.searchParams.set("hourly", "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,visibility,cloud_cover");
+  url.searchParams.set("temperature_unit", "fahrenheit");
+  url.searchParams.set("wind_speed_unit", "mph");
+  url.searchParams.set("timezone", "UTC");
+  url.searchParams.set("forecast_days", "7");
+  const response = await fetch(url);
+  if (!response.ok) return samples.map(() => null);
+  const payload = await response.json();
+  const blocks = Array.isArray(payload) ? payload : [payload];
+  return samples.map((sample, index) => hourAt(blocks[index] && blocks[index].hourly, sample.eta));
+}
+
+function hourAt(hourly, eta) {
+  if (!hourly || !hourly.time) return null;
+  let best = 0;
+  let bestGap = Infinity;
+  hourly.time.forEach((stamp, index) => {
+    const gap = Math.abs(Date.parse(stamp + "Z") - eta);
+    if (gap < bestGap) { best = index; bestGap = gap; }
+  });
+  const tempF = reading(hourly.temperature_2m, best);
+  const code = reading(hourly.weather_code, best);
+  if (tempF == null || code == null) return null;
+  return {
+    tempF,
+    code,
+    pop: reading(hourly.precipitation_probability, best),
+    precipMm: reading(hourly.precipitation, best),
+    wind: reading(hourly.wind_speed_10m, best),
+    gust: reading(hourly.wind_gusts_10m, best),
+    visibilityM: reading(hourly.visibility, best),
+    cloud: reading(hourly.cloud_cover, best),
+  };
+}
+
+function reading(list, index) {
+  if (!list || list[index] == null) return null;
+  return list[index];
+}
+
+const WET = new Set([51, 53, 55, 61, 63, 65, 80, 81, 82]);
+const HEAVY_RAIN = new Set([65, 82]);
+const FREEZING_RAIN = new Set([56, 57, 66, 67]);
+const SNOW = new Set([71, 73, 75, 77, 85, 86]);
+const THUNDER = new Set([95, 96, 99]);
+
+function roadWords(sky) {
+  return [surfaceWords(sky), hazardWords(sky)].filter(Boolean);
+}
+
+function surfaceWords(sky) {
+  const code = sky.code;
+  const temp = sky.tempF;
+  const precip = sky.precipMm || 0;
+  const gust = sky.gust != null ? sky.gust : (sky.wind || 0);
+  const wet = WET.has(code) || precip >= 0.2;
+  const snow = SNOW.has(code);
+  const freezing = temp != null && temp <= 32;
+  if (code === 96 || code === 99) return { label: "Hail", tone: "severe" };
+  if (FREEZING_RAIN.has(code)) return { label: "Freezing rain", tone: "severe" };
+  if (freezing && wet && !snow) return { label: "Icy roads", tone: "severe" };
+  if (snow && gust >= 25) return { label: "Blowing snow", tone: "severe" };
+  if (code === 75 || code === 86) return { label: "Heavy snow", tone: "severe" };
+  if (snow) return { label: "Snow covered", tone: "caution" };
+  if (HEAVY_RAIN.has(code) || precip >= 4) return { label: "Standing water", tone: "severe" };
+  if (wet && temp != null && temp <= 38) return { label: "Slick pavement", tone: "caution" };
+  if (wet) return { label: "Wet pavement", tone: "caution" };
+  return { label: "Dry pavement", tone: "" };
+}
+
+function hazardWords(sky) {
+  const code = sky.code;
+  const wind = sky.wind || 0;
+  const gust = sky.gust != null ? sky.gust : wind;
+  if (THUNDER.has(code) && code !== 96 && code !== 99) return { label: "Thunderstorm", tone: "severe" };
+  if (SNOW.has(code) && gust >= 25) return null;
+  if (gust >= 45 || wind >= 35) return { label: "Dangerous crosswinds", tone: "severe" };
+  if (gust >= 25 || wind >= 20) return { label: "Crosswinds", tone: "caution" };
+  return null;
+}
+
+function visibilityWords(sky) {
+  if (sky.visibilityM != null) {
+    const miles = sky.visibilityM / 1609.344;
+    if (miles >= 5) return null;
+    const label = miles < 0.1 ? "Visibility < 0.1 mi" : "Visibility " + miles.toFixed(1) + " mi";
+    return { label, tone: miles < 1 ? "severe" : "caution" };
+  }
+  if (sky.code === 48) return { label: "Very low visibility", tone: "severe" };
+  if (sky.code === 45) return { label: "Fog", tone: "caution" };
+  return null;
+}
+
+function worstTone(items) {
+  if (items.some((item) => item.tone === "severe")) return "severe";
+  if (items.some((item) => item.tone === "caution")) return "caution";
+  return "";
+}
+
+function rainLine(sky) {
+  const chance = sky.pop == null ? "Rain chance unavailable" : Math.round(sky.pop) + "% rain";
+  const amount = formatPrecip(sky.precipMm);
+  return amount ? chance + " · " + amount : chance;
+}
+
+function formatPrecip(mm) {
+  if (mm == null || mm < 0.1) return "";
+  const inches = mm / 25.4;
+  if (inches < 0.01) return "< 0.01 in";
+  return inches.toFixed(2) + " in";
+}
+
+function windLine(sky) {
+  if (sky.wind == null && sky.gust == null) return "";
+  const wind = sky.wind == null ? "" : Math.round(sky.wind) + " mph";
+  const gust = sky.gust == null ? "" : "gusts " + Math.round(sky.gust) + " mph";
+  return [wind, gust].filter(Boolean).join(", ");
+}
+
+function weatherSymbol(code) {
+  if (code == null) return "•";
+  if (code === 0) return "☀";
+  if (code === 1 || code === 2) return "⛅";
+  if (code === 3) return "☁";
+  if (code === 45 || code === 48) return "🌁";
+  if (SNOW.has(code)) return "❄";
+  if (code === 95 || code === 96 || code === 99) return "⛈";
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return "🌧";
+  return "•";
+}
+
+async function advisoriesAt(sample) {
+  const url = "https://api.weather.gov/alerts/active?point=" +
+    sample.lat.toFixed(4) + "," + sample.lon.toFixed(4);
+  try {
+    const response = await fetch(url, { headers: { Accept: "application/geo+json" } });
+    if (!response.ok) return [];
+    return parseAdvisories(await response.json(), sample.eta);
+  } catch (error) {
+    return [];
+  }
+}
+
+function parseAdvisories(payload, eta) {
+  const features = (payload && payload.features) || [];
+  const seen = new Set();
+  const alerts = [];
+  features.forEach((feature) => {
+    const props = feature.properties || {};
+    if (/^cancel$/i.test(props.messageType || "")) return;
+    if (/^test$/i.test(props.status || "")) return;
+    const headline = String(props.headline || "").trim();
+    if (/has been replaced|has been cancelled|has been canceled|has expired/i.test(headline)) return;
+    const onset = props.onset ? Date.parse(props.onset) : NaN;
+    const ends = props.ends ? Date.parse(props.ends) : (props.expires ? Date.parse(props.expires) : NaN);
+    if (Number.isFinite(ends) && ends <= eta) return;
+    if (Number.isFinite(onset) && onset > eta) return;
+    const event = String(props.event || "").trim() || "Weather advisory";
+    const id = props.id || event + "|" + headline;
+    if (seen.has(id)) return;
+    seen.add(id);
+    alerts.push({
+      event,
+      headline,
+      area: String(props.areaDesc || "").trim(),
+      description: String(props.description || "").trim(),
+      instruction: String(props.instruction || "").trim(),
+    });
+  });
+  return alerts;
+}
+
+function weatherLabel(code) {
+  const labels = {
+    0: "Clear", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Rime fog",
+    51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain",
+    66: "Light freezing rain", 67: "Freezing rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow",
+    80: "Light showers", 81: "Showers", 82: "Heavy showers", 85: "Snow showers",
+    95: "Thunderstorm", 96: "Thunderstorm with hail", 99: "Thunderstorm with heavy hail",
+  };
+  return labels[code] || "Forecast";
+}
+
+function formatDuration(seconds) {
+  const minutes = Math.round(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return rest + " min";
+  return hours + " hr " + rest + " min";
+}
+</script>
+</body>
+</html>

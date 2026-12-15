@@ -430,7 +430,7 @@ router.post('/contacts/:id/enrich', async (req, res) => {
     });
     // #endregion
     if (!result.ok) {
-      const status = result.error === 'not_found' ? 404 : result.error === 'openrouter_not_configured' ? 503 : 502;
+      const status = result.error === 'not_found' ? 404 : (result.error === 'openrouter_not_configured' || result.error === 'anthropic_not_configured') ? 503 : 502;
       res.status(status).json(result);
       return;
     }
@@ -454,6 +454,7 @@ router.post('/contacts/:id/enrich-from-file', async (req, res) => {
       const map = {
         not_found: 404,
         openrouter_not_configured: 503,
+        anthropic_not_configured: 503,
         invalid_file: 400,
         invalid_file_size: 400,
         empty_text: 400,
@@ -479,6 +480,7 @@ router.post('/contacts/:id/enrich-from-email', async (req, res) => {
       const map = {
         not_found: 404,
         openrouter_not_configured: 503,
+        anthropic_not_configured: 503,
         no_email_or_name: 400,
         no_shared_emails: 404,
         gmail_search_failed: 502,
@@ -526,6 +528,7 @@ router.post('/contacts/:id/relationship-summary', async (req, res) => {
       const map = {
         not_found: 404,
         openrouter_not_configured: 503,
+        anthropic_not_configured: 503,
         no_email_or_name: 400,
         no_shared_emails: 404,
         gmail_search_failed: 502,
@@ -554,6 +557,7 @@ router.post('/contacts/:id/enrich-from-voice', async (req, res) => {
       const map = {
         not_found: 404,
         openrouter_not_configured: 503,
+        anthropic_not_configured: 503,
         invalid_audio: 400,
         invalid_audio_size: 400,
         empty_text: 400,
@@ -636,7 +640,7 @@ router.post('/organizations/:id/enrich', async (req, res) => {
       fetchUrls: Array.isArray(req.body?.fetchUrls) ? req.body.fetchUrls : undefined,
     });
     if (!result.ok) {
-      const status = result.error === 'not_found' ? 404 : result.error === 'openrouter_not_configured' ? 503 : 502;
+      const status = result.error === 'not_found' ? 404 : (result.error === 'openrouter_not_configured' || result.error === 'anthropic_not_configured') ? 503 : 502;
       res.status(status).json(result);
       return;
     }
@@ -837,7 +841,7 @@ router.post('/groups/:id/analyze', async (req, res) => {
   try {
     const result = await analyzeGroupCommonalities(String(req.params.id || ''));
     if (!result.ok) {
-      const status = result.error === 'not_found' ? 404 : result.error === 'openrouter_not_configured' ? 503 : 502;
+      const status = result.error === 'not_found' ? 404 : (result.error === 'openrouter_not_configured' || result.error === 'anthropic_not_configured') ? 503 : 502;
       res.status(status).json(result);
       return;
     }

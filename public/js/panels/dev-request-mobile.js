@@ -2,6 +2,7 @@
  * Mobile dev request — FAB + bottom sheet (same store as desktop).
  */
 import { buildDevRequestForm } from '../lib/dev-request-form.js';
+import { bindSheetToVisibleViewport } from '../lib/mobile-top-sheet.js';
 
 /**
  * Mount floating dev request entry on mobile shell.
@@ -89,13 +90,20 @@ export function mountDevRequestMobile() {
   sheet.append(sheetHeader, sheetHint, form, toastEl);
   document.body.append(fab, backdrop, sheet);
 
+  /** @type {(() => void) | null} */
+  let unpinSheet = null;
+
   function openSheet() {
     backdrop.hidden = false;
     sheet.hidden = false;
     document.body.classList.add('dev-request-mobile-open');
+    unpinSheet?.();
+    unpinSheet = bindSheetToVisibleViewport(sheet);
   }
 
   function closeSheet() {
+    unpinSheet?.();
+    unpinSheet = null;
     backdrop.hidden = true;
     sheet.hidden = true;
     document.body.classList.remove('dev-request-mobile-open');

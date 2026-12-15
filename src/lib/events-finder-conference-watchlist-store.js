@@ -168,7 +168,7 @@ function normalizeRecord(raw) {
       tripPlanningToLegacyNotes(normalizeTripPlanning(r.tripPlanning, r.planningNotes))
       || (String(r.planningNotes || '').trim().slice(0, 4000) || null),
     // How many days before the event / sales to start reminding.
-    // null = use the default heads-up window (~60 days).
+    // null = use the default heads-up window (3 weeks).
     reminderLeadDays: normalizeLeadDays(r.reminderLeadDays),
     // Keep the producer card visible while dates are still TBD; when dates
     // appear, flash as newly announced. Default on for producers.

@@ -6,7 +6,12 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEventsFinderCriteria, saveEventsFinderCriteria, facebookHostSlugKey } from './events-finder-criteria-store.js';
-import { resolveEventsFinderGeo } from './events-finder-geo.js';
+import {
+  facebookSearchPlace,
+  isNewYorkPlace,
+  omitNewYorkSearchPhrase,
+  resolveEventsFinderGeo,
+} from './events-finder-geo.js';
 import { appendFacebookBillingRun } from './events-finder-facebook-billing.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -268,6 +273,7 @@ async function waitForApifyRunFinish(token, initialRun, budgetSecs) {
  *   lookFor?: string,
  *   maxQueries?: number,
  *   searchQueries?: string[] | string,
+ *   allowNewYork?: boolean,
  * }} [opts]
  * @returns {string[]}
  */
@@ -276,10 +282,12 @@ export function buildFacebookSearchQueries(env = process.env, opts = {}) {
     Math.max(Number(opts.maxQueries) || 6, 1),
     24,
   );
+  const allowNewYork = opts.allowNewYork === true;
+  const clean = (line) => (allowNewYork ? String(line || '').trim() : omitNewYorkSearchPhrase(line));
 
   const explicit = String(env.FACEBOOK_EVENTS_SEARCH_QUERIES || '')
     .split(/[\n,|]+/)
-    .map((s) => s.trim())
+    .map((s) => clean(s))
     .filter(Boolean);
   if (explicit.length) return explicit.slice(0, maxQueries);
 
@@ -287,6 +295,7 @@ export function buildFacebookSearchQueries(env = process.env, opts = {}) {
     opts.city || opts.facebookLocation || env.FACEBOOK_EVENTS_LOCATION || 'San Francisco',
   )
     .trim() || 'San Francisco';
+  const searchPlace = allowNewYork ? place : (omitNewYorkSearchPhrase(place) || 'San Francisco');
 
   /** @type {string[]} */
   let seeds = [];
@@ -304,26 +313,29 @@ export function buildFacebookSearchQueries(env = process.env, opts = {}) {
 
   if (!seeds.length) {
     return [
-      `startup ${place}`,
-      `hackathon ${place}`,
-      `AI ${place}`,
-      `community ${place}`,
+      `startup ${searchPlace}`,
+      `hackathon ${searchPlace}`,
+      `AI ${searchPlace}`,
+      `community ${searchPlace}`,
     ].slice(0, maxQueries);
   }
 
   return seeds.map((line) => {
-    const lower = line.toLowerCase();
+    const text = clean(line);
+    if (!text) return '';
+    const lower = text.toLowerCase();
     if (
       lower.includes('san francisco')
       || lower.includes('oakland')
       || lower.includes('berkeley')
       || lower.includes('emeryville')
       || lower.includes('bay area')
+      || (allowNewYork && (lower.includes('new york') || lower.includes('nyc') || lower.includes('brooklyn')))
     ) {
-      return line;
+      return text;
     }
-    return `${line} ${place}`;
-  });
+    return `${text} ${searchPlace}`;
+  }).filter(Boolean);
 }
 
 /**
@@ -667,8 +679,9 @@ async function runApifyFacebookScrape(env = process.env, opts = {}) {
   const searchQueries =
     opts.searchQueries
     || buildFacebookSearchQueries(env, {
-      city: geo.facebookLocation || geo.city || 'San Francisco',
-      facebookLocation: geo.facebookLocation || null,
+      city: facebookSearchPlace(geo),
+      facebookLocation: geo.nycSearch === true ? geo.facebookLocation || null : null,
+      allowNewYork: geo.nycSearch === true || isNewYorkPlace(geo),
       lookFor: criteria.lookFor,
       maxQueries: scrape.maxQueries,
       searchQueries: scrape.searchQueries,

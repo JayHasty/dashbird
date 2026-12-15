@@ -233,6 +233,16 @@ body.dashy--deferred-ready .boot-deferred {
   border-radius: var(--radius);
 }
 
+.life-sidebar__signal-link {
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.life-sidebar__signal-link:hover {
+  color: inherit;
+}
+
 .life-sidebar__card-bar {
   display: flex;
   align-items: center;
@@ -7887,6 +7897,17 @@ html.dashbird-view-mobile .page-view--mobile:not([hidden]) {
   padding: 0.65rem clamp(0.75rem, 2.5vw, 1.25rem) 1.5rem;
 }
 
+/* Contacts hosts Groups and More; subtabs stay put while the section scrolls. */
+.mobile-shell__pane.mobile-network {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mobile-shell__pane.mobile-network[hidden] {
+  display: none !important;
+}
+
 /* Mount root is the pane itself (`class="mobile-shell__pane keep-notes"`), not a child. */
 .mobile-shell__pane.keep-notes {
   display: flex;
@@ -7918,6 +7939,43 @@ html.dashbird-view-mobile .page-view--mobile:not([hidden]) {
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Phone notes: two columns in reading order (left, then right, then the next row).
+   CSS multi-column packs top-to-bottom and would scramble that order. */
+.mobile-shell__pane.keep-notes .keep-notes__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  align-items: start;
+  column-count: auto;
+  column-width: auto;
+}
+
+.mobile-shell__pane.keep-notes .keep-notes__card {
+  min-height: 0;
+  margin: 0;
+  padding: 0.9rem 1rem 0.95rem;
+  border-radius: 8px;
+  gap: 0.35rem;
+}
+
+.mobile-shell__pane.keep-notes .keep-notes__card-title {
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.35;
+  padding-right: 1.75rem;
+}
+
+.mobile-shell__pane.keep-notes .keep-notes__card-body,
+.mobile-shell__pane.keep-notes .keep-notes__check-item-text {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: rgba(232, 238, 246, 0.9);
+}
+
+.mobile-shell__pane.keep-notes .keep-notes__card-body {
+  max-height: calc(1.45em * 14);
 }
 
 .mobile-shell__status,
@@ -8368,6 +8426,88 @@ html.dashbird-view-mobile .page-view--mobile:not([hidden]) {
 .mobile-groups__sheet-actions .mobile-network__selection-btn {
   width: 100%;
   min-height: 2.75rem;
+}
+
+.mobile-network__subtabs {
+  display: flex;
+  gap: 0.35rem;
+  margin: 0 0 0.55rem;
+  flex: 0 0 auto;
+}
+
+.mobile-network__subtab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2.35rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.mobile-network__subtab--active {
+  color: var(--text);
+  background: rgba(45, 212, 191, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.5);
+}
+
+.mobile-network__subtab--groups.mobile-network__subtab--active {
+  background: rgba(251, 146, 60, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(251, 146, 60, 0.55);
+}
+
+.mobile-network__subtab--more.mobile-network__subtab--active {
+  background: rgba(126, 184, 255, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(126, 184, 255, 0.5);
+}
+
+.mobile-network__section {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mobile-network__section[hidden] {
+  display: none !important;
+}
+
+.mobile-network__section--more .tool-library {
+  padding: 0;
+  min-height: 0;
+}
+
+.mobile-network__section--more .tool-library__search {
+  flex: 1 1 100%;
+  font-size: 1rem;
+  min-height: 2.5rem;
+}
+
+.mobile-network__section--more .tool-library__body {
+  flex-direction: column;
+}
+
+.mobile-network__section--more .tool-library__sidebar {
+  flex: 0 0 auto;
+  width: 100%;
+  max-height: 8.5rem;
+}
+
+.mobile-network__section--more .tool-library__filter-chips {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.mobile-network__section--more .tool-library__filter-chip {
+  width: auto;
+}
+
+.mobile-network__section--more .tool-library__grid {
+  grid-template-columns: 1fr;
 }
 
 .mobile-network__toolbar {
@@ -9173,6 +9313,38 @@ textarea.mobile-network__input {
   border-color: rgba(126, 200, 255, 0.5);
   background: rgba(126, 200, 255, 0.16);
   color: #cfe8ff;
+}
+
+.mobile-events__jobs-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0.75rem 0.6rem;
+  background: rgba(0, 0, 0, 0.62);
+  box-sizing: border-box;
+}
+
+.mobile-events__jobs-window {
+  display: flex;
+  flex-direction: column;
+  width: min(28rem, 100%);
+  max-height: min(90vh, 100%);
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #141a24;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.mobile-events__jobs-mount {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.45rem 0.65rem 0.75rem;
 }
 
 .mobile-events__filter-toggle {
@@ -15506,10 +15678,13 @@ html.tasks-keep-tasks-collapsed.tasks-keep-notes-collapsed .row--tasks-keep > .p
 }
 
 .keep-notes__card-cat {
+  position: absolute;
+  right: 1.5rem;
+  bottom: 0.18rem;
+  z-index: 1;
   display: inline-block;
-  align-self: flex-end;
-  margin-top: auto;
-  margin-right: 1.35rem; /* clear hover delete control at bottom-right */
+  max-width: calc(100% - 1.7rem);
+  margin: 0;
   padding: 0.06rem 0.28rem;
   border-radius: 999px;
   border: 1px solid rgba(120, 150, 200, 0.22);
@@ -15524,6 +15699,10 @@ html.tasks-keep-tasks-collapsed.tasks-keep-notes-collapsed .row--tasks-keep > .p
 
 .keep-notes__card-cat[hidden] {
   display: none !important;
+}
+
+.keep-notes__card:has(.keep-notes__card-cat:not([hidden])) {
+  padding-bottom: 1.35rem;
 }
 
 .keep-notes__compose-title,
@@ -16259,12 +16438,24 @@ html.tasks-keep-tasks-collapsed.tasks-keep-notes-collapsed .row--tasks-keep > .p
 }
 
 .hero-clock {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.35rem;
   font-size: clamp(2.25rem, 6vw, 3.4rem);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   line-height: 1.1;
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
+}
+
+.hero-clock-zone {
+  font-size: 0.38em;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  text-shadow: none;
 }
 
 .hero-date {
@@ -20925,19 +21116,27 @@ body.dev-request-view-open {
   background: rgba(0, 0, 0, 0.55);
 }
 
+.daily-scratch-mobile-sheet[hidden],
+.dev-request-mobile-sheet[hidden] {
+  display: none !important;
+}
+
 .daily-scratch-mobile-sheet {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 0;
+  top: 0;
+  bottom: auto;
   z-index: 10000;
-  max-height: 88vh;
-  overflow: auto;
-  padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px));
-  border-radius: 14px 14px 0 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 50vh;
+  overflow: hidden;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 14px 12px;
+  border-radius: 0 0 14px 14px;
   background: #101f16;
-  border-top: 1px solid #2a5a38;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
+  border-bottom: 1px solid #2a5a38;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
 .daily-scratch-mobile-sheet__header {
@@ -20975,18 +21174,24 @@ body.dev-request-view-open {
 .daily-scratch-mobile-sheet__body {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .daily-scratch-mobile-sheet .scratch-editor {
-  min-height: 36vh;
-  max-height: 56vh;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
   font-size: 15px;
   line-height: 1.5;
   padding: 10px 8px 12px;
 }
 
 .daily-scratch-mobile-sheet .dev-sticky-note__scratch-tools {
-  padding: 0 0 8px;
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  padding: 8px 0 0;
   gap: 8px;
 }
 
@@ -21016,15 +21221,18 @@ body.daily-scratch-mobile-open {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 0;
+  top: 0;
+  bottom: auto;
   z-index: 10000;
-  max-height: 88vh;
-  overflow: auto;
-  padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px));
-  border-radius: 14px 14px 0 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 50vh;
+  overflow: hidden;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 14px 12px;
+  border-radius: 0 0 14px 14px;
   background: #261c14;
-  border-top: 1px solid #4a3528;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
+  border-bottom: 1px solid #4a3528;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
 .dev-request-mobile-sheet__header {
@@ -21060,6 +21268,9 @@ body.daily-scratch-mobile-open {
 }
 
 .dev-request-mobile-sheet .dev-request-form {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
   padding: 0;
 }
 
@@ -22650,6 +22861,12 @@ body.dev-request-mobile-open {
   margin-top: 0;
 }
 
+@property --job-watch-star-halo {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: rgba(123, 255, 206, 0);
+}
+
 .job-watch__crystal-body {
   fill: currentColor;
 }
@@ -22662,11 +22879,19 @@ body.dev-request-mobile-open {
 }
 
 .job-watch__star {
-  flex: 0 0 auto;
-  display: inline-flex;
-  margin-top: 0.05rem;
-  filter: drop-shadow(0 0 4px rgba(123, 255, 206, 0.55));
-  animation: job-watch-star-pulse 1.8s ease-in-out infinite;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  margin-top: 0;
+  line-height: 0;
+  /* Fixed box. Glow alpha pulses here; the icon scales inside it.
+     Animating blur radius on the same element as scale shifts the origin. */
+  filter:
+    drop-shadow(0 0 3px rgba(123, 255, 206, 0.45))
+    drop-shadow(0 0 7px var(--job-watch-star-halo));
+  animation: job-watch-star-glow 1.8s ease-in-out infinite;
 }
 
 .job-watch__star--green .job-watch__star-path {
@@ -22682,11 +22907,22 @@ body.dev-request-mobile-open {
 
 .job-watch__star-svg {
   display: block;
+  width: 16px;
+  height: 16px;
+  transform-box: border-box;
+  transform-origin: center center;
+  transform: translate3d(0, 0, 0) scale(1);
+  animation: job-watch-star-pulse 1.8s ease-in-out infinite;
 }
 
 @keyframes job-watch-star-pulse {
-  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 3px rgba(123, 255, 206, 0.4)); }
-  50% { transform: scale(1.08); filter: drop-shadow(0 0 7px rgba(123, 255, 206, 0.85)); }
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(0, 0, 0) scale(1.08); }
+}
+
+@keyframes job-watch-star-glow {
+  0%, 100% { --job-watch-star-halo: rgba(123, 255, 206, 0); }
+  50% { --job-watch-star-halo: rgba(123, 255, 206, 0.85); }
 }
 
 @keyframes job-watch-spark {
@@ -22955,7 +23191,8 @@ a.job-watch__label:hover {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  max-width: 40rem;
+  width: min(100%, 40rem);
+  margin: 1.25rem auto 0;
   padding: 0.45rem 0.6rem 0.55rem;
   border-radius: 10px;
   background: rgba(7, 11, 18, 0.9);
@@ -22964,22 +23201,83 @@ a.job-watch__label:hover {
   line-height: 1.3;
 }
 
+body.dashy--page-now .page-view--now {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.now-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.now-context,
+.now-nudge {
+  margin: 0.15rem 0.15rem 0.35rem;
+}
+
+.now-nudge {
+  color: #f0d48a;
+}
+
+.now-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.35rem 0.15rem 0.15rem;
+}
+
+.now-extra textarea {
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+.now-extra__line,
+.now-tree {
+  margin: 0;
+}
+
+.now-tree {
+  padding-left: 1.1rem;
+}
+
 .now-pm {
   display: grid;
-  grid-template-columns: 2.1rem minmax(0, 1fr);
-  gap: 0.4rem;
-  align-items: start;
+  grid-template-columns: 4.6rem minmax(0, 1fr);
+  gap: 0.7rem;
+  align-items: center;
+}
+
+.now-talk__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
 }
 
 .now-pm__face-wrap {
-  color: #c5d4e8;
-  padding-top: 0.15rem;
+  display: flex;
+  justify-content: center;
 }
 
 .now-pm__face {
   display: block;
-  width: 2rem;
-  height: 2rem;
+  width: 4.5rem;
+  height: 4.5rem;
+  filter: drop-shadow(0 0 7px rgba(240, 186, 78, 0.45));
+}
+
+.now-pm__bulb {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: now-bot-glow 2.4s ease-in-out infinite;
+}
+
+@keyframes now-bot-glow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
 }
 
 .now-pm__bubble {

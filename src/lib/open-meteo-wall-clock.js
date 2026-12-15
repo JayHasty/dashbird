@@ -1,4 +1,89 @@
 /**
+ * Outlook / Windows TZID names that show up in invite .ics files.
+ * Intl only accepts IANA zones, so an unmapped name throws
+ * `Invalid time zone specified` and used to abort a whole mailbox ingest.
+ * @type {Record<string, string>}
+ */
+const WINDOWS_TIME_ZONES = {
+  'eastern standard time': 'America/New_York',
+  'us eastern standard time': 'America/New_York',
+  'central standard time': 'America/Chicago',
+  'canada central standard time': 'America/Regina',
+  'mountain standard time': 'America/Denver',
+  'us mountain standard time': 'America/Phoenix',
+  'pacific standard time': 'America/Los_Angeles',
+  'alaskan standard time': 'America/Anchorage',
+  'hawaiian standard time': 'Pacific/Honolulu',
+  'atlantic standard time': 'America/Halifax',
+  'newfoundland standard time': 'America/St_Johns',
+  'sa pacific standard time': 'America/Bogota',
+  'gmt standard time': 'Europe/London',
+  'greenwich standard time': 'Atlantic/Reykjavik',
+  'utc': 'UTC',
+  'w. europe standard time': 'Europe/Berlin',
+  'romance standard time': 'Europe/Paris',
+  'central europe standard time': 'Europe/Budapest',
+  'e. europe standard time': 'Europe/Bucharest',
+  'tokyo standard time': 'Asia/Tokyo',
+  'china standard time': 'Asia/Shanghai',
+  'india standard time': 'Asia/Kolkata',
+  'singapore standard time': 'Asia/Singapore',
+  'korea standard time': 'Asia/Seoul',
+  'israel standard time': 'Asia/Jerusalem',
+  'aus eastern standard time': 'Australia/Sydney',
+  'e. australia standard time': 'Australia/Brisbane',
+  'cen. australia standard time': 'Australia/Adelaide',
+  est: 'America/New_York',
+  edt: 'America/New_York',
+  cst: 'America/Chicago',
+  cdt: 'America/Chicago',
+  mst: 'America/Denver',
+  mdt: 'America/Denver',
+  pst: 'America/Los_Angeles',
+  pdt: 'America/Los_Angeles',
+};
+
+const IANA_IN_LABEL =
+  /\b(?:Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific)\/[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)?/;
+
+/**
+ * Map ICS / Outlook timezone labels onto an IANA zone Intl can use.
+ * @param {string} timeZone
+ * @returns {string}
+ */
+export function normalizeIcalTimeZone(timeZone) {
+  let tz = String(timeZone || '').trim().replace(/^["']+|["']+$/g, '').trim();
+  if (!tz) return 'UTC';
+  const mapped = WINDOWS_TIME_ZONES[tz.toLowerCase()];
+  if (mapped) return mapped;
+  const embedded = tz.match(IANA_IN_LABEL);
+  if (embedded) return embedded[0];
+  return tz;
+}
+
+/**
+ * @param {string} timeZone
+ * @returns {Intl.DateTimeFormat | null}
+ */
+function dateTimeFormatForZone(timeZone) {
+  const tz = normalizeIcalTimeZone(timeZone);
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Resolve an Open-Meteo / iCal wall-clock ISO (no offset) in an IANA zone to a UTC Date.
  *
  * Open-Meteo `daily` sunrise/sunset and many TZID ICS values are wall-clock in the
@@ -7,7 +92,7 @@
  * engines, so the instant can be wrong. This resolves the string to a real UTC `Date`.
  *
  * @param {string} isoLocal from Open-Meteo daily sunrise/sunset or ICS local time
- * @param {string} timeZone IANA zone (e.g. `America/Los_Angeles`)
+ * @param {string} timeZone IANA zone (e.g. `America/Los_Angeles`) or a Windows TZID
  * @returns {Date|null}
  */
 export function utcInstantFromOpenMeteoWallClock(isoLocal, timeZone) {
@@ -21,17 +106,8 @@ export function utcInstantFromOpenMeteoWallClock(isoLocal, timeZone) {
   const se = m[6] != null ? Number(m[6]) : 0;
   if (![y, mo, d, h, mi, se].every((n) => Number.isFinite(n))) return null;
 
-  const tz = String(timeZone || '').trim() || 'UTC';
-  const f = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
+  const f = dateTimeFormatForZone(timeZone);
+  if (!f) return null;
 
   /** @param {number} utcMs */
   function partsAt(utcMs) {

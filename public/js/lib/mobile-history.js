@@ -3,13 +3,14 @@
  * so OS back returns to the previous Dashbird view instead of leaving the app.
  */
 
-/** @typedef {'notes' | 'network' | 'events' | 'groups' | 'tasks' | 'gmail'} MobileTab */
+/** @typedef {'notes' | 'network' | 'events' | 'groups' | 'tasks' | 'gmail' | 'now'} MobileTab */
 
 /**
  * @typedef {object} MobileNavState
  * @property {true} dashbirdMobile
  * @property {MobileTab} tab
  * @property {'list' | 'contact' | 'group' | 'project'} pane
+ * @property {'contacts' | 'groups' | 'more'} [section]
  * @property {string} [contactId]
  * @property {string} [groupId]
  * @property {number} [projectId]

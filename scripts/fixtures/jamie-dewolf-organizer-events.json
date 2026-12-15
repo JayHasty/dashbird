@@ -1,0 +1,70 @@
+{
+  "_note": "Blitzmas is the Eventbrite destination event shape fetched 2026-12-14 (no venue object on that endpoint). The March 2027 row is synthetic so the upcoming filter can be tested without a live show. primary_venue on that row matches Public Works from the Blitzmas event page.",
+  "events": [
+    {
+      "id": "2003215117341",
+      "eventbrite_event_id": "2003215117341",
+      "name": "Blitzmas! A Very Ruckus Holiday Show",
+      "summary": "***TICKETS CAN NOW BE FOUND AT https://tixr.com/groups/publicsf/Blitzmas***",
+      "start_time": "20:00",
+      "end_time": "23:00",
+      "start_date": "2026-12-10",
+      "end_date": "2026-12-10",
+      "timezone": "America/Los_Angeles",
+      "url": "https://www.eventbrite.com/e/blitzmas-a-very-ruckus-holiday-show-tickets-2003215117341",
+      "is_online_event": false,
+      "is_cancelled": null,
+      "status": "completed",
+      "primary_organizer_id": "68396526553",
+      "ticket_availability": {
+        "minimum_ticket_price": {
+          "currency": "USD",
+          "value": 2852,
+          "major_value": "28.52",
+          "display": "28.52 USD"
+        },
+        "maximum_ticket_price": {
+          "currency": "USD",
+          "value": 2852,
+          "major_value": "28.52",
+          "display": "28.52 USD"
+        },
+        "is_sold_out": true,
+        "is_free": false
+      }
+    },
+    {
+      "id": "9000000000001",
+      "eventbrite_event_id": "9000000000001",
+      "name": "Ruckus and Rumpus Revival",
+      "summary": "Fixture only. Oakland variety show hosted by Jamie DeWolf.",
+      "start_time": "20:00",
+      "end_time": "23:00",
+      "start_date": "2027-03-04",
+      "end_date": "2027-03-04",
+      "timezone": "America/Los_Angeles",
+      "url": "https://www.eventbrite.com/e/ruckus-and-rumpus-revival-tickets-9000000000001",
+      "is_online_event": false,
+      "is_cancelled": false,
+      "status": "live",
+      "primary_organizer_id": "68396526553",
+      "primary_venue": {
+        "id": "300308360",
+        "name": "Public Works",
+        "address": {
+          "address_1": "161 Erie Street",
+          "city": "San Francisco",
+          "region": "CA",
+          "latitude": "37.7689239",
+          "longitude": "-122.4194193"
+        }
+      },
+      "ticket_availability": {
+        "minimum_ticket_price": { "currency": "USD", "major_value": "15.00" },
+        "maximum_ticket_price": { "currency": "USD", "major_value": "25.00" },
+        "is_free": false
+      }
+    }
+  ],
+  "pagination": { "page_size": 20 }
+}

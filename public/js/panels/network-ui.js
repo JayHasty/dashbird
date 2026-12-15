@@ -3210,11 +3210,11 @@ export function mountNetworkUi(root) {
       (() => {
         const row = document.createElement('div');
         row.className = 'network-crm__field-row';
-        const jog = field('Memory jog', 'memoryJog', c.memoryJog || '');
-        const input = jog.querySelector('input');
+        const jog = field('Memory jog', 'memoryJog', c.memoryJog || '', { rows: 4 });
+        const input = jog.querySelector('textarea');
         if (input) {
-          input.placeholder = '1–2 words to remember who';
-          input.maxLength = 80;
+          input.placeholder = 'A note to remember who they are';
+          input.maxLength = 2000;
           input.autocomplete = 'off';
         }
         row.append(
@@ -3458,7 +3458,7 @@ export function mountNetworkUi(root) {
       return {
         displayName: String(fd.get('displayName') || '').trim(),
         nickname: String(fd.get('nickname') || '').trim(),
-        memoryJog: String(fd.get('memoryJog') || '').trim().slice(0, 80),
+        memoryJog: String(fd.get('memoryJog') || '').trim().slice(0, 2000),
         title: String(fd.get('title') || '').trim(),
         org: String(fd.get('org') || '').trim(),
         kinds: kindsSel.length ? kindsSel : ['friend'],

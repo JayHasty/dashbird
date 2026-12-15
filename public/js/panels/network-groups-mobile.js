@@ -40,6 +40,18 @@ function memberCount(g) {
 }
 
 /**
+ * Groups now lives inside Contacts. Accept older history entries that used tab `groups`.
+ * @param {any} s
+ */
+function isGroupsHistory(s) {
+  if (!s?.dashbirdMobile) return false;
+  if (s.tab === 'groups') return true;
+  if (s.tab !== 'network') return false;
+  if (s.section === 'groups') return true;
+  return !s.section && s.pane === 'group';
+}
+
+/**
  * Fire a callback after a touch (or mouse) press is held for ~ms without moving.
  * Touch-first for mobile; mouse handlers make it usable on desktop too.
  * @param {HTMLElement} el
@@ -343,7 +355,7 @@ export function mountNetworkGroupsMobile(root) {
   function openContactDetail(contact) {
     document.dispatchEvent(
       new CustomEvent('dashbird:mobile-goto', {
-        detail: { tab: 'network', pane: 'contact', contactId: String(contact.id) },
+        detail: { tab: 'network', section: 'contacts', pane: 'contact', contactId: String(contact.id) },
       }),
     );
   }
@@ -362,7 +374,7 @@ export function mountNetworkGroupsMobile(root) {
     detailPane.replaceChildren();
 
     if (!opts.fromHistory && !isMobileNavApplying()) {
-      pushMobileNav({ tab: 'groups', pane: 'group', groupId: String(group.id) });
+      pushMobileNav({ tab: 'network', section: 'groups', pane: 'group', groupId: String(group.id) });
     }
 
     /** @type {object} */
@@ -964,7 +976,7 @@ export function mountNetworkGroupsMobile(root) {
       }
       renderList();
       const navState = history.state;
-      if (navState?.dashbirdMobile && navState.tab === 'groups' && navState.pane !== 'list') {
+      if (isGroupsHistory(navState) && navState.pane !== 'list') {
         document.dispatchEvent(new CustomEvent('dashbird:mobile-nav', { detail: navState }));
       }
     } catch (e) {
@@ -977,7 +989,7 @@ export function mountNetworkGroupsMobile(root) {
 
   document.addEventListener('dashbird:mobile-nav', (e) => {
     const s = e.detail;
-    if (!s || s.tab !== 'groups') return;
+    if (!isGroupsHistory(s)) return;
     if (s.pane === 'list') {
       showList();
       renderList();
@@ -995,7 +1007,12 @@ export function mountNetworkGroupsMobile(root) {
     if (s.pane === 'contact' && s.contactId) {
       document.dispatchEvent(
         new CustomEvent('dashbird:mobile-goto', {
-          detail: { tab: 'network', pane: 'contact', contactId: String(s.contactId) },
+          detail: {
+            tab: 'network',
+            section: 'contacts',
+            pane: 'contact',
+            contactId: String(s.contactId),
+          },
         }),
       );
       return;

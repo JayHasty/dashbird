@@ -8,6 +8,7 @@ import {
   gmailEventsQuery,
   normalizeGmailAddress,
 } from './events-finder-gmail.js';
+import { cleanEmailPlainText } from './email-plain-text.js';
 import {
   eventsIngestWindowDays,
   filterEventsToIngestWindow,
@@ -50,8 +51,14 @@ function b64urlEncode(s) {
  * @param {any} addrList
  */
 function formatAddressList(addrList) {
-  if (!Array.isArray(addrList) || !addrList.length) return '';
-  return addrList
+  if (typeof addrList === 'string') return addrList.trim();
+  const list = Array.isArray(addrList)
+    ? addrList
+    : addrList && typeof addrList === 'object'
+      ? [addrList]
+      : [];
+  if (!list.length) return '';
+  return list
     .map((a) => {
       const email = a?.address || a?.email || '';
       const name = a?.name || '';
@@ -69,6 +76,7 @@ function formatAddressList(addrList) {
 function toGmailMessageShape({ uid, parsed, envelope }) {
   const subject = parsed?.subject || envelope?.subject || '(no subject)';
   const from = formatAddressList(parsed?.from)
+    || formatAddressList(parsed?.sender)
     || formatAddressList(envelope?.from)
     || '';
   const dateVal = parsed?.date
@@ -102,11 +110,7 @@ function toGmailMessageShape({ uid, parsed, envelope }) {
       },
     });
   }
-  const snippet = String(parsed?.text || parsed?.html || '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 240);
+  const snippet = cleanEmailPlainText(parsed?.text || parsed?.html || '', { maxLen: 240 });
   return {
     id: String(uid),
     threadId: String(uid),
@@ -154,17 +158,25 @@ export async function fetchGmailEventsViaImap(email, appPassword, env = process.
     /** @type {ReturnType<typeof eventsFromGmailMessage>} */
     const events = [];
     for (const uid of slice) {
-      const downloaded = await client.download(uid, undefined, { uid: true });
-      const chunks = [];
-      for await (const chunk of downloaded.content) chunks.push(chunk);
-      const source = Buffer.concat(chunks);
-      const parsed = await PostalMime.parse(source);
-      const shaped = toGmailMessageShape({
-        uid,
-        parsed,
-        envelope: null,
-      });
-      events.push(...eventsFromGmailMessage(shaped, 'America/Los_Angeles', { mailbox: address }));
+      try {
+        const downloaded = await client.download(uid, undefined, { uid: true });
+        const chunks = [];
+        for await (const chunk of downloaded.content) chunks.push(chunk);
+        const source = Buffer.concat(chunks);
+        const parsed = await PostalMime.parse(source);
+        const shaped = toGmailMessageShape({
+          uid,
+          parsed,
+          envelope: null,
+        });
+        events.push(...eventsFromGmailMessage(shaped, 'America/Los_Angeles', { mailbox: address }));
+      } catch (e) {
+        // One poison invite (bad TZID, broken MIME) must not zero the mailbox.
+        console.warn(
+          `[gmail-imap] skip uid ${uid} for ${address}:`,
+          String(e?.message || e).slice(0, 180),
+        );
+      }
     }
 
     const windowDays =
@@ -438,7 +450,10 @@ export async function fetchGmailWeeklyMessagesViaImap(email, appPassword, env = 
         headers.find((h) => String(h?.name || '').toLowerCase() === 'subject')?.value ||
         '(no subject)';
       const from =
-        headers.find((h) => String(h?.name || '').toLowerCase() === 'from')?.value || '';
+        headers.find((h) => String(h?.name || '').toLowerCase() === 'from')?.value
+        || formatAddressList(parsed?.from)
+        || formatAddressList(parsed?.sender)
+        || '';
       const date =
         headers.find((h) => String(h?.name || '').toLowerCase() === 'date')?.value || '';
       const rfc822MessageId = String(
@@ -469,24 +484,17 @@ export async function fetchGmailWeeklyMessagesViaImap(email, appPassword, env = 
       // OBJECTID emailId sometimes equals threadId — not a real message id.
       if (gmailId && gmailId === gmailThreadId) gmailId = null;
       const to = formatAddressList(parsed?.to) || '';
-      const text = String(parsed?.text || '')
-        .replace(/\s+\n/g, '\n')
-        .trim()
-        .slice(0, 2_500);
-      const htmlText = String(parsed?.html || '')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 2_500);
+      const text = cleanEmailPlainText(parsed?.text || '', { maxLen: 2_500 });
+      const htmlText = cleanEmailPlainText(parsed?.html || '', { maxLen: 2_500 });
       messages.push({
         id: String(uid),
         threadId: gmailThreadId,
         mailbox: address,
-        subject: String(subject),
+        subject: cleanEmailPlainText(subject, { maxLen: 300 }) || String(subject),
         from: String(from),
         to,
         date: String(date),
-        snippet: String(shaped.snippet || '').slice(0, 280),
+        snippet: cleanEmailPlainText(shaped.snippet || '', { maxLen: 280 }),
         text: text || htmlText || String(shaped.snippet || ''),
         gmailId,
         rfc822MessageId,

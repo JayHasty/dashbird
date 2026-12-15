@@ -20,6 +20,69 @@ const STOP_WORDS = new Set([
   'updates', 'update', 'confirmations', 'confirmation', 'notices', 'notice',
 ]);
 
+/** Generic words inside a guide bullet — the nouns beside them are the signal. */
+const CLAUSE_FILLER = new Set([
+  'notices', 'notice', 'notifications', 'notification', 'emails', 'email',
+  'alerts', 'alert', 'messages', 'message', 'reminders', 'reminder',
+  'offers', 'offer', 'mail', 'fyi', 'required', 'require', 'requires',
+  'review', 'needed', 'please', 'dont', 'show', 'hide', 'skip',
+  'platforms', 'platform', 'services', 'service', 'indicating',
+  'include', 'includes', 'including', 'user', 'users', 'such', 'example',
+  'weak', 'only', 'skim', 'automated', 'these', 'those', 'with',
+  'that', 'this', 'your', 'from', 'about', 'just', 'when', 'where',
+]);
+
+/**
+ * A real ask overrides "no reply needed" noise. Review-your-statement FYI does not.
+ * @type {RegExp}
+ */
+const REAL_ASK_RE =
+  /\b(action required|response required|reply required|please (reply|respond|pay|sign|complete|submit|confirm)|payment due|past due|amount due|pay (this|by|now)|due by|respond by|reply by|respond to|wasn[''\u2019]t you|if (this |it )?wasn[''\u2019]t you|if you did(?:n[''\u2019]?t| not)|did not (request|authorize|add|change)|unrecognized (charge|device|login|sign[- ]?in)|dispute|signature required|sign (?:the|this|your)|needs your (?:reply|response|signature|decision)|service (?:will be |is )?suspend|payment failed|account (?:is |will be )?locked)\b/i;
+
+/**
+ * Learned from Jay's Daily Summary notes: mail that looks financial or
+ * "important" but does not need a reply or a decision.
+ * @type {Array<[string, RegExp]>}
+ */
+const NO_REPLY_RULES = [
+  [
+    'receipt',
+    /\b(your receipt|receipt from|payment receipt|e-?receipt|here'?s your receipt|paid on|you paid|payment (?:has been |was )?sent|you sent (?:a )?(?:payment|money|\$)|transfer (?:request )?(?:is |was )?processing|your transfer request|money (?:has been |was )?sent|payment received|you received (?:a )?payment|thanks for your (?:payment|order|purchase))\b/i,
+  ],
+  [
+    'statement',
+    /\b(account (?:summary|statement)|bank statement|credit card statement|card statement|statement is (?:ready|available)|monthly statement|premium bill is available|your (?:monthly )?(?:premium )?bill is (?:now )?available|billing statement|review your [\w\s']{0,40}account summary)\b/i,
+  ],
+  [
+    'account_change',
+    /\b(added a new email|new email address|email address (?:was |has been )?(?:added|changed|updated|removed)|password (?:was |has been )?(?:changed|updated)|phone number (?:was |has been )?(?:added|changed|updated)|you(?:'|’)ve added a new)\b/i,
+  ],
+  [
+    'appointment',
+    /\b(appointment (?:reminder|confirmation|confirmed)|reminder: your appointment|upcoming appointment|your upcoming (?:visit|appointment))\b/i,
+  ],
+  [
+    'review_request',
+    /\b(write a review|leave a review|rate your (?:order|purchase|recent|stay|experience)|review your (?:recent )?purchase|how (?:was|did) your (?:order|stay|delivery))\b/i,
+  ],
+  [
+    'terms',
+    /\b(terms (?:and|&) conditions|privacy policy|we(?:'|’)ve updated our (?:terms|privacy|policy)|policy update|legal terms)\b/i,
+  ],
+  [
+    'renewal',
+    /\b(renewing soon|will automatically renew|auto-?renew|membership (?:renewal|expiration|is expiring|expires)|subscription (?:renewal|will renew|is renewing)|your (?:plan|membership) (?:will |is )?expir)\b/i,
+  ],
+  [
+    'pickup',
+    /\b(prescription(?:s)? (?:is |are )?(?:ready|available)|ready for (?:pickup|pick-up)|pick[- ]?up your (?:prescription|order|medication))\b/i,
+  ],
+  [
+    'refund_fyi',
+    /\b(your refund|refund (?:has been |was )?(?:issued|processed)|order (?:has been |was )?cancell?ed|cancellation confirmation)\b/i,
+  ],
+];
+
 /**
  * @param {string} append
  */
@@ -133,7 +196,41 @@ function contentTokens(text) {
 }
 
 /**
+ * Split a guide bullet into OR-clauses ("receipts and shipping notices" → two).
+ * @param {string} bullet
+ */
+function bulletClauses(bullet) {
+  return String(bullet || '')
+    .replace(/^-\s*/, '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .split(/\b(?:and|or)\b|[,;/|]/)
+    .map((part) => part.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter((part) => part.length > 2);
+}
+
+/**
+ * @param {string} clause
+ * @param {string} blob normalized item text
+ */
+function clauseMatches(clause, blob) {
+  const all = contentTokens(clause);
+  if (!all.length) return false;
+  const specific = all.filter((token) => !CLAUSE_FILLER.has(token));
+  const tokens = specific.length ? specific : all;
+  if (tokens.length === 1) {
+    // "paypal" / "money" alone are too broad. "receipt" / "newsletter" are not.
+    return tokens[0].length >= 7 && blob.includes(tokens[0]);
+  }
+  const hits = tokens.filter((token) => blob.includes(token)).length;
+  if (hits === tokens.length) return true;
+  return hits >= 2 && hits / tokens.length >= 0.5;
+}
+
+/**
  * True when a guide bullet pattern plausibly describes this item.
+ * Long notes match on their specific nouns ("receipt notices" → receipt),
+ * not on a percentage of filler words like "notifications" and "action".
  * @param {string} bullet
  * @param {string} itemBlob
  */
@@ -142,18 +239,31 @@ export function guideBulletMatchesItem(bullet, itemBlob) {
   const blob = normalizePatternKey(itemBlob);
   if (!pattern || !blob) return false;
 
-  // Short keyword rules (e.g. "marketing keywords", "OTP codes").
-  const tokens = contentTokens(pattern);
-  if (!tokens.length) {
-    return blob.includes(pattern);
-  }
-  if (tokens.length <= 2) {
-    return tokens.every((t) => blob.includes(t));
-  }
+  if (bulletClauses(bullet).some((clause) => clauseMatches(clause, blob))) return true;
 
-  const hits = tokens.filter((t) => blob.includes(t)).length;
+  const tokens = contentTokens(pattern);
+  if (!tokens.length) return blob.includes(pattern);
+  if (tokens.length <= 2) return tokens.every((token) => blob.includes(token));
+  const hits = tokens.filter((token) => blob.includes(token)).length;
   if (hits / tokens.length >= 0.45) return true;
   return patternSimilarity(pattern, blob) >= 0.5;
+}
+
+/**
+ * No-reply transactional mail from Jay's ingestion notes.
+ * Real asks (payment due, please reply, "wasn't you") stay visible.
+ * @param {string} blob
+ * @returns {string | null}
+ */
+export function noReplyNoiseReason(blob) {
+  const t = String(blob || '');
+  if (!t.trim()) return null;
+  if (REAL_ASK_RE.test(t)) return null;
+  for (const [code, re] of NO_REPLY_RULES) {
+    if (re.test(t)) return code;
+  }
+  if (/\b(ozempic|peptides?|pharmaceutical)\b/i.test(t)) return 'promo';
+  return null;
 }
 
 /**
@@ -197,7 +307,7 @@ export function builtInNoiseExcludeReason(blob) {
   }
 
   if (
-    /\b(google\s+calendar|calendar\s+(event|notif|invite|reminder)|prepare for .{0,40} meeting)\b/.test(
+    /\b(google\s+calendar|calendar-notification@google\.com|calendar\s+(event|notif|invite|reminder)|prepare for .{0,40} meeting)\b/.test(
       t,
     )
     && !/\b(reschedule|need(s)? (a |my )?reply|rsvp)\b/.test(t)
@@ -213,11 +323,14 @@ export function builtInNoiseExcludeReason(blob) {
     return 'security_fyi';
   }
 
+  const noReply = noReplyNoiseReason(t);
+  if (noReply) return noReply;
+
   if (
-    /\b(newsletter|mailing list|%\s*off|limited time|shop now|deal of the day|unsubscribe)\b/.test(
+    /\b(newsletter|mailing list|%\s*off|limited time|shop now|deal of the day|unsubscribe|coupon|ends today|flash sale|give up to \$|get up to \$|substack\.com|view this post on the web)\b/.test(
       t,
     )
-    && !/\b(invoice|payment due|contract|deadline|sign (the|this)|reply)\b/.test(t)
+    && !/\b(invoice|payment due|past due|contract|deadline|sign (the|this)|please reply)\b/.test(t)
   ) {
     return 'promo';
   }

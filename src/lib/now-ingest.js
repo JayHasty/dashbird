@@ -6,6 +6,7 @@ import { assertPublicHttpUrl } from './public-http-url.js';
 import { openRouterChatJson } from './openrouter-chat-json.js';
 import { getGmailAccessToken, gmailGet, headerValue } from './events-finder-gmail.js';
 import { loadNowGoals } from './now-goals-store.js';
+import { applyNowImportance, loadNowImportance } from './now-importance.js';
 import { loadNowState, saveNowState } from './now-store.js';
 import {
   applyHoleAnswer,
@@ -97,7 +98,7 @@ async function fetchTaxPages(env) {
  * @param {string} query
  * @param {NodeJS.ProcessEnv} env
  */
-async function searchMail(query, env) {
+export async function searchNowMail(query, env) {
   try {
     const token = await getGmailAccessToken(env);
     if (!token?.ok || !token.accessToken) return [];
@@ -154,6 +155,8 @@ export async function sortInboxItem(id, env = process.env) {
   const item = state.inbox.find((row) => row.id === id);
   if (!item) return null;
   const goalsFile = await loadNowGoals(env);
+  const importance = await loadNowImportance(env);
+  const rankedGoals = applyNowImportance(goalsFile.goals, importance);
   const base = heuristicDraft(item.note, state.parents);
   const draft = item.draft || base.draft;
   const proposedGoal = item.proposedGoal || base.proposedGoal;
@@ -179,7 +182,7 @@ export async function sortInboxItem(id, env = process.env) {
       if (webText) found.push({ kind: 'web', title: 'IRS filing and penalty pages', ref: TAX_URLS[0] });
     }
     if (base.mailQuery) {
-      mailHits = await searchMail(base.mailQuery, env);
+      mailHits = await searchNowMail(base.mailQuery, env);
       for (const hit of mailHits) {
         found.push({ kind: 'mail', title: hit.subject || 'Mail', ref: hit.id });
       }
@@ -191,7 +194,7 @@ export async function sortInboxItem(id, env = process.env) {
         {
           role: 'system',
           content:
-            'You are the project manager for one personal note in Dashbird Now. Reply with JSON only. Break the work into steps: an array of {text, who}. who is "agent" for lookups, drafts, mail, web, and writing you can do, and "you" for anything that needs the person to go, call, decide, or use their hands. Return 2 to 6 steps. Do not invent dates, dollar amounts, or penalty figures that are not in the note or the excerpts. If a fact is missing, add a question instead of guessing. Research on a venture that already exists sets attachToParentId and commitment.mode to research. Do not rewrite goal statements.',
+            'You are the project manager for one personal note in Dashbird Now. Reply with JSON only. Break the work into steps: an array of {text, who}. who is "agent" for lookups, drafts, mail, web, and writing you can do, and "you" for anything that needs the person to go, call, decide, or use their hands. Return 2 to 6 steps. Do not invent dates, dollar amounts, or penalty figures that are not in the note or the excerpts. If a fact is missing, add a question instead of guessing. Research on a venture that already exists sets attachToParentId and commitment.mode to research. The importance file says which goals outrank which. Follow it, including its notes. Do not rewrite goal statements.',
         },
         {
           role: 'user',
@@ -204,11 +207,18 @@ export async function sortInboxItem(id, env = process.env) {
               thesis: p.thesis,
               question: p.question,
             })),
-            goals: (goalsFile.goals || []).slice(0, 20).map((g) => ({
+            goals: (rankedGoals || []).slice(0, 20).map((g) => ({
               id: g.id,
               kind: g.kind,
               statement: g.statement,
+              weight: g.weight,
+              due: g.due,
+              warnDays: g.warnDays,
             })),
+            importance: {
+              policy: importance.policy,
+              notes: importance.notes,
+            },
             excerpts: corpus.slice(0, 5000),
           }),
         },

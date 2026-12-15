@@ -42,7 +42,16 @@ export function detectDevRequestArea(platform) {
   if (platform === 'mobile') {
     try {
       const t = localStorage.getItem(MOBILE_TAB_KEY);
-      if (t === 'notes' || t === 'network' || t === 'events' || t === 'groups' || t === 'tasks' || t === 'gmail') return t;
+      if (t === 'groups') return 'groups';
+      if (t === 'network') {
+        try {
+          if (localStorage.getItem('dashbirdMobileNetworkSection') === 'groups') return 'groups';
+        } catch {
+          /* ignore */
+        }
+        return 'network';
+      }
+      if (t === 'notes' || t === 'events' || t === 'tasks' || t === 'gmail' || t === 'now') return t;
     } catch {
       /* ignore */
     }
@@ -139,6 +148,7 @@ export function buildDevRequestForm(opts) {
   const attachInput = document.createElement('input');
   attachInput.type = 'file';
   attachInput.accept = 'image/*';
+  attachInput.multiple = true;
   attachInput.hidden = true;
 
   attachZone.append(attachLabel, attachPreview, attachInput);
@@ -212,6 +222,16 @@ export function buildDevRequestForm(opts) {
   }
 
   /**
+   * @param {File[]} files
+   */
+  async function addFiles(files) {
+    for (const file of files) {
+      if (attachments.length >= 4) break;
+      await addFile(file);
+    }
+  }
+
+  /**
    * @param {File} file
    */
   async function addFile(file) {
@@ -251,9 +271,9 @@ export function buildDevRequestForm(opts) {
 
   attachZone.addEventListener('click', () => attachInput.click());
   attachInput.addEventListener('change', () => {
-    const file = attachInput.files?.[0];
+    const files = [...(attachInput.files || [])];
     attachInput.value = '';
-    if (file) void addFile(file);
+    void addFiles(files);
   });
   attachZone.addEventListener('dragover', (e) => {
     e.preventDefault();
@@ -265,8 +285,7 @@ export function buildDevRequestForm(opts) {
   attachZone.addEventListener('drop', (e) => {
     e.preventDefault();
     attachZone.classList.remove('dev-request-form__attach--hover');
-    const file = e.dataTransfer?.files?.[0];
-    if (file) void addFile(file);
+    void addFiles([...(e.dataTransfer?.files || [])]);
   });
   attachZone.addEventListener('paste', (e) => {
     const items = e.clipboardData?.items;
