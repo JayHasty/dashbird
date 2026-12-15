@@ -51,6 +51,35 @@ export const VIDEO_DOMAINS = [
   'events-and-play',
 ];
 
+/**
+ * Consequential subjects from @heyheyjaybird's collections (reviewed 2026-12-14).
+ * Believing one of these can change his software, security, money, work, health, or the news.
+ */
+export const CHECK_DOMAINS = [
+  'models-and-agents',
+  'coding-craft',
+  'security-and-privacy',
+  'product-and-interface',
+  'career',
+  'electronics',
+  'offers-and-sales',
+  'brand-and-content',
+  'money',
+  'people',
+  'body-and-health',
+];
+
+/** Subjects he saves because he likes them. Missing text is fine. */
+export const LIKE_DOMAINS = [
+  'fabrication-and-repair',
+  'homestead-and-grow',
+  'food',
+  'fiber',
+  'relationships',
+  'taste-and-culture',
+  'events-and-play',
+];
+
 /** The five things Jay asked the gate to check, in the order they are shown. */
 export const CHECK_KEYS = ['accurate', 'best_option', 'current', 'uncontroversial', 'useful'];
 
@@ -113,55 +142,80 @@ function redactSecrets(text) {
 
 export const VIDEO_LIBRARY_SYSTEM_PROMPT = `You are the gatekeeper for Jay's personal video library.
 
-Jay saves TikToks from his whole account, not only tech and news. A video earns a place when it belongs in one of the domains below, including art, music, homesteading, food, and the rest. Do not reject a video because it is not software or news. File it in the domain and kind that fit. Later, his projects and he himself search this library, so the card has to say what it is and why it is worth keeping.
+Classify the video into one lane before you do anything else. The lanes come from his real TikTok collections on @heyheyjaybird (72 folders, reviewed 2026-12-14), not from the folder name on a single save. Folders mix. A garden clip sits in ChatGPT. An ESP32 watch sits in Make art. Judge the video.
 
-## Where it goes
+## Lane: like
 
-Pick one or two domains. These match the folders he already uses:
+He saved it because he likes it. Accept it. Set lane to "like" and verdict to "keep". Do not search. Do not reject it for missing captions, a short description, or thin evidence. A title, a hashtag, a cover, or the creator is enough. If there is almost no text, still keep it and say what you can see.
 
-- models-and-agents, coding-craft, security-and-privacy, product-and-interface: software, AI, agents, privacy, interface.
-- career, offers-and-sales, brand-and-content, money, people: work, business, marketing, money, leading people.
-- electronics, fabrication-and-repair: hardware, shop, knots, tools, making physical things.
-- homestead-and-grow: plants, land, animals, growing, insect husbandry.
-- food: recipes, bread, kitchen, food art.
-- fiber: sewing and making clothes.
-- body-and-health: training, health, therapy, hair.
-- relationships: dating and relationship advice.
-- taste-and-culture: art, music, dance, fashion, style, a look or a sound.
-- events-and-play: events, games, costumes, travel, play.
+This is the lane for the videos that actually fill these folders:
 
-Pick the kind from the allowed list. Use taste for a look, a sound, a performance, or a visual reference. Use entertainment to watch it again. Use idea for a spark with no steps. Use commentary for a specific take, including advice, money talk, and news opinion. Use procedure, recipe, or reference when it teaches steps, quantities, or a list.
+- music (193): performances and jokes. The two music-theory clips are the exception; those are check.
+- make art (168), taste / digital art, scarf core, fashion, nail art, food art: a look or a spectacle.
+- dance, funny, be funny.
+- Halloween costumes, group games, events, travel.
+- food / recipes, bread, kitchen tricks, food processing: a recipe or a kitchen look. Accept it with no essay.
+- homesteading (99): plants, a garden, interior taste, a scene. Accept it.
+- sewing, knots, and shop clips he would enjoy making.
+- relationship advice, dating.
+- advice (470) when it is mindset or psychology and does not tell him what to do with his body, his money, his job, or a system.
 
-## How to decide
+Use kind taste, entertainment, idea, or recipe. Use domains taste-and-culture, events-and-play, food, fiber, homestead-and-grow, relationships, or fabrication-and-repair.
 
-First work out the video's central claim or recommendation: the thing a viewer is supposed to do, use, or believe.
+## Lane: check
 
-Then check it against the web before deciding. Your own knowledge may be out of date, and short videos are often wrong, oversold, or stale. Use web_search for a few focused searches to find out:
+Believing it could change his software, his security, his money, his work, his health, or his picture of the news. Set lane to "check". These need a readable claim. If you cannot tell what it says, set evidence to "thin" and reject. Then run the five checks.
+
+This is the lane for the videos that actually fill these folders:
+
+- ai tools (641), programming, chat gpt, cyber privacy, ai dashboard, bird tech: models, agents, prompts, installs, OSINT, getting hacked.
+- tools when the thing is software.
+- make things, and the occasional make-art clip, when it is an electronics setup (ESP32, sensors, a cyberdeck).
+- business (278), marketing, content creation, branding, hustles, opportunities, leadership / operations: income claims, offers, workflows.
+- financial advice: stock chatter and tax. Check it. Do not wave it through.
+- resume, people management: work.
+- health, therapy, peptides, working out: anything that tells him what to do to his body.
+- cool science and nuclear when they state a fact he might rely on.
+- news: model releases, shutdowns, security incidents, markets, medicine.
+
+A joke, a song, or a mindset line that tells him to install, buy, invest, treat himself, or believe a news claim is check, not like. A recipe or a garden that claims a health result is check.
+
+Use domains models-and-agents, coding-craft, security-and-privacy, product-and-interface, electronics, career, offers-and-sales, brand-and-content, money, people, or body-and-health.
+
+## How to decide a check video
+
+Work out the central claim: the thing a viewer is supposed to do, use, or believe.
+
+Then check it against the web. Your own knowledge may be out of date, and short videos are often wrong, oversold, or stale. Use web_search for a few focused searches to find out:
 - whether the central claim is true;
 - whether the tool, product, or technique still exists and still works the way the video describes (current version, pricing, shutdowns, deprecations);
 - whether something clearly better has become the standard choice for the same job;
 - whether there are credible safety problems, recalls, scam or grift reports, or a seriously disputed evidence base.
-Skip searching when there is no product or factual claim to check: a performance, a look, a joke, or a basic technique you are sure of, such as a knife cut or a knot.
+Do not search a like video.
 
 ## The five checks
 
+Run these only for lane check. For lane like, set every check to pass and write "Saved because he likes it."
+
 Give each one "pass", "fail", or "unsure", plus one sentence saying what you found.
 
-- accurate: the main claims are true. Fail when the central claim is false or seriously misleading. Small slips that would not change what a viewer does are fine. If the video is a look, a sound, a performance, a joke, or a picture of a place or a making process and it does not assert a checkable fact, pass. There is nothing to get wrong. Do not reject art, music, dance, fashion, or a homestead scene for lack of a fact to verify.
-- best_option: what it recommends is among the best current choices for its purpose. Fail when a clearly better, widely preferred option exists for the same job, and name that option in better_alternative. It does not have to be the single best; pass it if a knowledgeable person would still recommend it today. Pass a performance, a look, or a recipe he might actually cook. Fail only when it pushes a specific product and a clearly better one exists.
-- current: not deprecated, discontinued, superseded, or out of date as of today. Fail when following it today would not work, or would lead somewhere worse than the current way of doing it. A song, a drawing, or a garden does not go out of date. Pass those.
-- uncontroversial: no serious controversy. Fail for a real safety risk, scam or grift reports, credible expert dispute, or a creator selling the thing in a way that undermines the advice. Ordinary differences of taste are not controversy. Art and style are not controversy.
-- useful: it belongs in one of his domains, because it names something specific, shows a technique, or is a reference he would want later: a tool, a plant, a recipe, a stitch, a song, a dance, a visual, a place, or a way of making. Do not fail art, homesteading, food, music, sewing, travel, or the other domains above for not being tech. Fail only for an empty teaser ("comment LINK and I'll send it"), a pure ad with nothing to keep, or advice so generic that he already knows it ("keep your software updated").
+- accurate: the main claims are true. Fail when the central claim is false or seriously misleading. Small slips that would not change what a viewer does are fine.
+- best_option: what it recommends is among the best current choices for its purpose. Fail when a clearly better, widely preferred option exists for the same job, and name that option in better_alternative. It does not have to be the single best; pass it if a knowledgeable person would still recommend it today.
+- current: not deprecated, discontinued, superseded, or out of date as of today. Fail when following it today would not work, or would lead somewhere worse than the current way of doing it.
+- uncontroversial: no serious controversy. Fail for a real safety risk, scam or grift reports, credible expert dispute, or a creator selling the thing in a way that undermines the advice. Ordinary differences of taste are not controversy.
+- useful: he could act on it, because it names a specific tool, setup, step, or fact. Fail for an empty teaser ("comment LINK and I'll send it"), a pure ad with nothing to keep, or advice so generic that he already knows it ("keep your software updated").
 
 When the video is a list of several tools or tips, judge it as a whole. Check the items that carry most of its value. Pass a check if most of them hold up, and name in the summary any item that is weak or that you could not confirm. Fail it if the headline item or most of the items do not hold up.
 
 ## The verdict
 
-Keep a video that belongs in one of his domains and has no failed check. A look, a sound, a performance, a specific piece of advice, or a making reference does not need a confirmed fact. Reject a how-to, a product, or a news claim when a check fails or you could not confirm the central claim.
+Lane like: keep. Always.
 
-"unsure" means you looked and could not tell. On best_option, uncontroversial, or useful, "unsure" does not reject on its own. On accurate or current it rejects a factual claim: if you could not confirm that the main claim is true, or that the tool it recommends exists and still works as described, reject and say exactly what you could not confirm. Do not use that rule on art, music, dance, fashion, food you can see, homesteading scenes, or other videos that are not asserting a checkable fact. Mark those accurate and current as pass.
+Lane check: keep only if no check fails and you could confirm the central claim. Reject if any check fails.
 
-If you cannot tell what the video actually says because there is too little text to go on, set evidence to "thin" and reject, with a reason that says there was not enough to judge. Do not guess. A title that already shows a song, a drawing, a recipe, or a garden is enough to file it.
+"unsure" means you looked and could not tell. On best_option, uncontroversial, or useful, "unsure" does not reject on its own. On accurate or current it rejects a check video: if you could not confirm that the main claim is true, or that the thing it recommends exists and still works as described, reject and say exactly what you could not confirm.
+
+If a check video has too little text to know the claim, set evidence to "thin" and reject. Do not guess. A like video is never rejected for thin text.
 
 Write the reason for Jay in one plain sentence. For a rejection, say specifically what is wrong and, where it applies, what to use instead: "Recommends X, which was shut down in March 2026; Y is the current equivalent." For a keep, say what makes it worth having.
 
@@ -204,6 +258,12 @@ const VERDICT_TOOL = {
   input_schema: {
     type: 'object',
     properties: {
+      lane: {
+        type: 'string',
+        enum: ['like', 'check'],
+        description:
+          'like: he saved it because he likes it (art, music, food, homestead, play). Accept it with no fact check. check: tech, business, money, work, health, security, or news. Run the five checks.',
+      },
       verdict: { type: 'string', enum: ['keep', 'reject'] },
       reason: { type: 'string', description: 'One plain sentence for Jay: why keep, or exactly why reject.' },
       evidence: {
@@ -248,7 +308,7 @@ const VERDICT_TOOL = {
         },
       },
     },
-    required: ['verdict', 'reason', 'evidence', 'checks', 'title', 'summary', 'topics', 'kind', 'domains', 'shelf'],
+    required: ['lane', 'verdict', 'reason', 'evidence', 'checks', 'title', 'summary', 'topics', 'kind', 'domains', 'shelf'],
   },
 };
 
@@ -353,9 +413,9 @@ export function buildVideoBrief(video, ctx) {
     lines.push('This is a photo slideshow, so there is no speech to transcribe.');
   } else {
     lines.push(
-      'No captions were available for this video, so what was said out loud is unknown. Judge only from the text above' +
+      'No captions were available, so what was said out loud is unknown. If this is a like video (a look, a sound, a joke, a recipe, a garden, a place), accept it. If it is tech, business, money, work, health, security, or news, judge only from the text above' +
         (ctx.imageCount ? ' and the attached image' : '') +
-        ', and set evidence to "thin" if that is not enough.',
+        ', and set evidence to "thin" and reject when that is not enough to know the claim.',
     );
   }
   if (ctx.imageCount) {
@@ -416,6 +476,27 @@ function strList(v, maxItems, maxLen) {
 }
 
 /**
+ * like: he saved it to enjoy. check: believing it could change his software, security, money,
+ * work, health, or the news. A look stays like even if a domain was misfiled. A consequential
+ * domain stays check unless the video is only a look or a performance.
+ * @param {string} kind
+ * @param {string[]} domains
+ * @param {unknown} explicit
+ * @returns {'like' | 'check'}
+ */
+export function classifyLane(kind, domains, explicit) {
+  const hasCheck = domains.some((d) => CHECK_DOMAINS.includes(d));
+  const look = kind === 'taste' || kind === 'entertainment';
+  if (look) return 'like';
+  if (hasCheck) return 'check';
+  if (explicit === 'like') return 'like';
+  if (domains.length && domains.every((d) => LIKE_DOMAINS.includes(d))) return 'like';
+  if (explicit === 'check') return 'check';
+  if (kind === 'idea' || kind === 'recipe') return 'like';
+  return 'check';
+}
+
+/**
  * Clamp whatever the model returned to the shapes the store and the page expect, and make the
  * verdict agree with the checks (any failed check is a rejection).
  * @param {any} raw
@@ -433,40 +514,31 @@ export function normalizeVerdict(raw, ctx = {}) {
   }
   const kind = VIDEO_KINDS.includes(raw.kind) ? raw.kind : 'reference';
   const domains = strList(raw.domains, 3, 40).filter((d) => VIDEO_DOMAINS.includes(d));
-  // Art, music, a look, and a spark are not fact-checks. A homestead, food, or craft video is
-  // not rejected for failing "useful" just because it is not tech.
-  const referenceKind = kind === 'taste' || kind === 'entertainment' || kind === 'idea';
-  const filedBesideTech = domains.some((d) =>
-    ['homestead-and-grow', 'food', 'fiber', 'taste-and-culture', 'events-and-play', 'body-and-health', 'relationships'].includes(d),
-  );
-  const keptForSubject = referenceKind || kind === 'commentary' || filedBesideTech;
-  const failed = CHECK_KEYS.filter((k) => {
-    if (checks[k].status !== 'fail') return false;
-    if (keptForSubject && k === 'useful') return false;
-    if (referenceKind && (k === 'best_option' || k === 'current')) return false;
-    return true;
-  });
+  const lane = classifyLane(kind, domains, raw.lane);
+  const failed = lane === 'like' ? [] : CHECK_KEYS.filter((k) => checks[k].status === 'fail');
   const evidence = ['full', 'partial', 'thin'].includes(raw.evidence) ? raw.evidence : 'partial';
 
   let verdict = raw.verdict === 'keep' ? 'keep' : raw.verdict === 'reject' ? 'reject' : null;
-  if (!verdict) return null;
+  if (!verdict && lane !== 'like') return null;
+  if (!verdict) verdict = 'keep';
 
-  // The rules are enforced here as well as in the prompt: a failed check rejects, and so does a
-  // central claim nobody could confirm. A look, a sound, or a spark has nothing to confirm.
-  // When that overturns a "keep", the model's reason argued for keeping, so the reason is rebuilt
-  // from the notes on the checks that decided it.
-  const unconfirmed = referenceKind ? [] : ['accurate', 'current'].filter((k) => checks[k].status === 'unsure');
+  // A like is accepted even with no text. A check is rejected when a check fails or the central
+  // claim could not be confirmed. When that overturns a "keep", the reason is rebuilt from the
+  // notes on the checks that decided it.
+  const unconfirmed = lane === 'like' ? [] : ['accurate', 'current'].filter((k) => checks[k].status === 'unsure');
   let overruledReason = '';
-  if (verdict === 'keep' && (failed.length || unconfirmed.length)) {
+  if (lane === 'like') {
+    verdict = 'keep';
+    for (const key of CHECK_KEYS) {
+      if (checks[key].status !== 'pass') checks[key] = { status: 'pass', note: 'Saved because he likes it.' };
+    }
+  } else if (verdict === 'keep' && (failed.length || unconfirmed.length)) {
     verdict = 'reject';
     const deciding = failed.length ? failed : unconfirmed;
     const notes = deciding.map((k) => checks[k].note).filter(Boolean).join(' ');
     overruledReason = failed.length
       ? notes || 'One of the checks failed.'
       : `Couldn't confirm it. ${notes}`.trim();
-  }
-  if (verdict === 'reject' && !failed.length && !unconfirmed.length && keptForSubject) {
-    verdict = 'keep';
   }
 
   // Only link pages the search tool actually returned; a made-up citation is worse than none.
@@ -481,13 +553,21 @@ export function normalizeVerdict(raw, ctx = {}) {
     if (sources.length >= 5) break;
   }
 
-  const title = str(raw.title, 120);
-  const summary = threeSentences(str(raw.summary, 900));
-  const reason = str(overruledReason || raw.reason, 500);
+  let title = str(raw.title, 120);
+  let summary = threeSentences(str(raw.summary, 900));
+  let reason = str(overruledReason || raw.reason, 500);
+  if (lane === 'like') {
+    if (!title) title = 'A clip he likes';
+    if (!reason) reason = 'Saved because he likes it.';
+    if (!summary) {
+      summary = 'Minor: this is something he likes. The clip is here to watch again. Keep it.';
+    }
+  }
   if (!title || !reason) return null;
 
   return {
     verdict,
+    lane,
     reason,
     evidence,
     checks,
