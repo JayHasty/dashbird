@@ -8,7 +8,7 @@ import {
 
 const MOBILE_TAB_KEY = 'dashbirdMobileTab';
 /** Bump when any mobile panel module changes (cache-bust dynamic imports). */
-const MOBILE_PANELS_V = 'library-fill-20261218';
+const MOBILE_PANELS_V = 'library-fill-20261218b';
 function phoneDeviceBindUrl() {
   let did = '';
   try { did = String(localStorage.getItem('dashbird_did') || '').trim(); } catch { /* ignore */ }
@@ -324,9 +324,28 @@ export function mountMobileShell(mounts = {}) {
     }
   }
 
+  function ensureLibraryFillStyles() {
+    if (document.getElementById('mobile-library-fill-css')) return;
+    // Phones restoring a cached shell can import this module while holding an older
+    // styles.css, leaving the iframe at the browser default 300x150 white-bordered box.
+    const style = document.createElement('style');
+    style.id = 'mobile-library-fill-css';
+    style.textContent = [
+      '#mount-mobile-library{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;padding:0;}',
+      '#mount-mobile-library[hidden]{display:none!important;}',
+      '.mobile-shell__library-switch{flex:0 0 auto;}',
+      '.mobile-shell__library-frame{position:relative;flex:1 1 auto;width:100%;min-height:0;}',
+      '.mobile-shell__library-frame[hidden]{display:none!important;}',
+      '.mobile-shell__library-frame-iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#0a1018;}',
+      '.mobile-shell__library-tools{flex:1 1 auto;min-height:0;overflow:auto;}',
+    ].join('\n');
+    document.head.append(style);
+  }
+
   async function ensureLibrary() {
     if (libraryMounted) return;
     libraryMounted = true;
+    ensureLibraryFillStyles();
     libraryRoot.replaceChildren();
     const switcher = document.createElement('div');
     switcher.className = 'mobile-shell__library-switch';
@@ -341,8 +360,12 @@ export function mountMobileShell(mounts = {}) {
     switcher.append(videosBtn, toolsBtn);
     const videosWrap = document.createElement('div');
     videosWrap.className = 'mobile-shell__library-frame';
+    videosWrap.style.cssText = 'position:relative;flex:1 1 auto;width:100%;min-height:0;';
     const videosPane = document.createElement('iframe');
     videosPane.className = 'mobile-shell__library-frame-iframe';
+    videosPane.setAttribute('frameborder', '0');
+    videosPane.style.cssText =
+      'position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#0a1018;';
     videosPane.title = 'Video library';
     videosPane.src = '/library/';
     videosWrap.append(videosPane);
