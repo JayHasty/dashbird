@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..', '..');
 const PINS_DOC = path.join(root, 'docs', 'meetup-group-pins.md');
-const PINS_DOC_NYC = path.join(root, 'docs', 'meetup-group-pins-nyc.md');
 
 const UA =
   'Mozilla/5.0 (compatible; DashbirdEvents/1.0; +https://github.com/local/dashbird)';
@@ -353,25 +352,6 @@ function cacheFresh(cache, env = process.env) {
  */
 export async function fetchMeetupPinnedEvents(env = process.env, opts = {}) {
   const pins = await loadMeetupGroupPins();
-  try {
-    const { resolveActiveLocation } = await import('./resolve-active-location.js');
-    const { selectEventsSearchTargetsFromActive } = await import('./events-finder-geo.js');
-    const active = await resolveActiveLocation({ env });
-    // NYC group pages only while preview/away is actually New York.
-    // A saved NY profile, or an away stay in some other city, does not fetch these.
-    if (selectEventsSearchTargetsFromActive(active).includeNycMeetupPins) {
-      const nyc = await loadMeetupGroupPins(PINS_DOC_NYC);
-      const seen = new Set(pins);
-      for (const u of nyc) {
-        if (!seen.has(u)) {
-          seen.add(u);
-          pins.push(u);
-        }
-      }
-    }
-  } catch {
-    /* Bay pins only */
-  }
   if (!pins.length) {
     return {
       ok: false,

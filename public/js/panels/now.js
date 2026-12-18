@@ -130,7 +130,7 @@ export function mountNow(root, opts = {}) {
     const face = document.createElement('div');
     face.className = 'now-pm__face-wrap';
     face.setAttribute('role', 'img');
-    face.setAttribute('aria-label', 'Steampunk space robot');
+    face.setAttribute('aria-label', 'Plant robot');
     face.append(pmFace());
     const bubble = document.createElement('div');
     bubble.className = 'now-pm__bubble';
@@ -1152,106 +1152,11 @@ export function mountNow(root, opts = {}) {
 }
 
 function pmFace() {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 64 64');
-  svg.setAttribute('class', 'now-pm__face');
-  const defs = document.createElementNS(ns, 'defs');
-  defs.append(
-    svgGradient('now-bot-shell', [
-      ['0%', '#fff6d8'],
-      ['28%', '#f0c56a'],
-      ['62%', '#c4842a'],
-      ['100%', '#6a3d10'],
-    ]),
-    svgGradient('now-bot-steel', [
-      ['0%', '#f7fbff'],
-      ['45%', '#9aabbc'],
-      ['100%', '#3c4b5a'],
-    ]),
-    svgGradient('now-bot-glow', [
-      ['0%', '#ffffff'],
-      ['40%', '#9ef6ff'],
-      ['100%', '#2f6dff'],
-    ], true),
-  );
-  svg.append(defs);
-
-  const parts = [
-    svgEl('ellipse', { cx: '34', cy: '60', rx: '16', ry: '2.4', fill: '#12081f', opacity: '0.4' }),
-    svgEl('rect', { x: '20', y: '42', width: '28', height: '14', rx: '3', fill: 'url(#now-bot-shell)', stroke: '#6b4214', 'stroke-width': '1' }),
-    svgEl('rect', { x: '12', y: '36', width: '10', height: '3.4', rx: '1.5', fill: 'url(#now-bot-steel)' }),
-  ];
-  const gearX = 13;
-  const gearY = 33;
-  for (let i = 0; i < 8; i += 1) {
-    const angle = (i / 8) * Math.PI * 2;
-    const cx = gearX + Math.cos(angle) * 5.4;
-    const cy = gearY + Math.sin(angle) * 5.4;
-    parts.push(svgEl('rect', {
-      x: String(cx - 1.15),
-      y: String(cy - 1.15),
-      width: '2.3',
-      height: '2.3',
-      rx: '0.3',
-      fill: '#e2b15a',
-      transform: `rotate(${Math.round((angle * 180) / Math.PI)} ${cx} ${cy})`,
-    }));
-  }
-  parts.push(
-    svgEl('circle', { cx: String(gearX), cy: String(gearY), r: '4.2', fill: 'url(#now-bot-shell)', stroke: '#6b4214', 'stroke-width': '0.6' }),
-    svgEl('circle', { cx: String(gearX), cy: String(gearY), r: '1.5', fill: '#2a1a0c' }),
-    svgEl('circle', { cx: '36', cy: '27', r: '16', fill: 'url(#now-bot-shell)', stroke: '#6b4214', 'stroke-width': '1.2' }),
-    svgEl('ellipse', { cx: '30', cy: '18', rx: '6', ry: '3.2', fill: '#fff6d8', opacity: '0.72' }),
-    svgEl('line', { x1: '36', y1: '11', x2: '36', y2: '3.5', stroke: '#e2b15a', 'stroke-width': '1.6', 'stroke-linecap': 'round' }),
-    svgEl('ellipse', { cx: '36', cy: '3.2', rx: '4.2', ry: '1.7', fill: 'url(#now-bot-steel)' }),
-    svgEl('circle', { cx: '36', cy: '3.2', r: '1', fill: 'url(#now-bot-glow)', class: 'now-pm__bulb' }),
-    svgEl('circle', { cx: '36', cy: '28', r: '8', fill: '#141820', stroke: '#f0d48a', 'stroke-width': '1.5' }),
-    svgEl('circle', { cx: '36', cy: '28', r: '4.4', fill: 'url(#now-bot-glow)', class: 'now-pm__bulb' }),
-    svgEl('circle', { cx: '34.2', cy: '26.2', r: '1.3', fill: '#ffffff' }),
-    svgEl('circle', { cx: '35', cy: '49', r: '3.6', fill: '#141820', stroke: '#f0d48a', 'stroke-width': '1' }),
-    svgEl('circle', { cx: '35', cy: '49', r: '1.7', fill: 'url(#now-bot-glow)', class: 'now-pm__bulb' }),
-  );
-  for (const [x, y] of [[26, 16], [46, 16], [23, 36], [49, 36], [24, 44], [48, 44]]) {
-    parts.push(svgEl('circle', { cx: String(x), cy: String(y), r: '1.25', fill: '#4e3010' }));
-    parts.push(svgEl('circle', { cx: String(x - 0.3), cy: String(y - 0.3), r: '0.4', fill: '#fff1cc' }));
-  }
-  svg.append(...parts);
-  return svg;
-}
-
-/**
- * @param {string} id
- * @param {Array<[string, string]>} stops
- * @param {boolean} [radial]
- */
-function svgGradient(id, stops, radial = false) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const grad = document.createElementNS(ns, radial ? 'radialGradient' : 'linearGradient');
-  grad.setAttribute('id', id);
-  if (!radial) {
-    grad.setAttribute('x1', '0');
-    grad.setAttribute('y1', '0');
-    grad.setAttribute('x2', '1');
-    grad.setAttribute('y2', '1');
-  }
-  for (const [offset, color] of stops) {
-    const stop = document.createElementNS(ns, 'stop');
-    stop.setAttribute('offset', offset);
-    stop.setAttribute('stop-color', color);
-    grad.append(stop);
-  }
-  return grad;
-}
-
-/**
- * @param {string} tag
- * @param {Record<string, string>} attrs
- */
-function svgEl(tag, attrs) {
-  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
-  return el;
+  const img = document.createElement('img');
+  img.className = 'now-pm__face';
+  img.src = '/assets/now-robot.png';
+  img.alt = '';
+  return img;
 }
 
 /**

@@ -82,7 +82,7 @@
             document.documentElement.classList.add('dashbird-view-mobile');
             var mobileModulePreloads = [
               '/js/panels/events-filter-ui.js?v=big-events-filter-1',
-              '/js/panels/events-finder-mobile.js?v=library-fill-20261218b',
+              '/js/panels/events-finder-mobile.js?v=library-fill-20261218',
             ];
             for (var mi = 0; mi < mobileModulePreloads.length; mi++) {
               var mpl = document.createElement('link');
@@ -121,7 +121,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=library-fill-20261218b" />
+    <link rel="stylesheet" href="/styles.css?v=trip-purple-2" />
     <!-- Instant search: no modules — Enter opens a new tab before app.js loads. -->
     <script>
       window.__dashbirdSearch = (function () {
@@ -294,6 +294,82 @@
       <aside class="life-sidebar boot-deferred" aria-label="Opportunities, events, and news" aria-busy="true">
         <div class="life-sidebar__stack">
           <section
+            class="life-sidebar__card life-sidebar__card--events panel panel--glass"
+            aria-labelledby="h-events-finder"
+          >
+            <div class="life-sidebar__card-bar">
+              <h2 id="h-events-finder" class="events-rail-tabs__sr">Events</h2>
+              <div class="events-rail-tabs" role="tablist" aria-labelledby="h-events-finder">
+                <button
+                  type="button"
+                  class="events-rail-tabs__tab events-rail-tabs__tab--active events-rail-tabs__tab--solo"
+                  id="events-rail-tab-home"
+                  role="tab"
+                  aria-selected="true"
+                  aria-controls="mount-events-finder"
+                >
+                  Home
+                </button>
+                <button
+                  type="button"
+                  class="events-rail-tabs__tab"
+                  id="events-rail-tab-trip"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="mount-trip"
+                  hidden
+                >
+                  Trip
+                </button>
+              </div>
+              <button type="button" class="events-rail-tabs__add" id="events-rail-add-trip" hidden>
+                Add trip
+              </button>
+              <a class="life-sidebar__signal-link" href="/signal-link.html">Signal group</a>
+              <button
+                type="button"
+                class="life-sidebar__card-expand"
+                id="events-finder-expand"
+                aria-label="Pop out events"
+                title="Pop out events"
+                aria-expanded="false"
+                aria-controls="mount-events-finder"
+              >
+                <svg class="life-sidebar__card-expand-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M6.5 3H13v6.5M13 3L6 10M3 6v7h7"
+                  />
+                </svg>
+              </button>
+            </div>
+            <div
+              id="mount-events-finder"
+              class="life-sidebar__card-body life-sidebar__card-body--events"
+              role="tabpanel"
+              aria-labelledby="events-rail-tab-home"
+            >
+              <div class="boot-skeleton-stack" aria-hidden="true">
+                <div class="boot-skeleton-line boot-skeleton-line--lg"></div>
+                <div class="boot-skeleton-line"></div>
+                <div class="boot-skeleton-line boot-skeleton-line--md"></div>
+                <div class="boot-skeleton-line"></div>
+                <div class="boot-skeleton-line boot-skeleton-line--sm"></div>
+              </div>
+            </div>
+            <div
+              id="mount-trip"
+              class="life-sidebar__card-body life-sidebar__card-body--trip"
+              role="tabpanel"
+              aria-labelledby="events-rail-tab-trip"
+              hidden
+            >            </div>
+          </section>
+          <section
             class="life-sidebar__card life-sidebar__card--job-watch panel panel--glass"
             aria-labelledby="h-job-watch"
           >
@@ -327,49 +403,6 @@
               <div class="boot-skeleton-stack" aria-hidden="true">
                 <div class="boot-skeleton-line"></div>
                 <div class="boot-skeleton-line boot-skeleton-line--md"></div>
-                <div class="boot-skeleton-line boot-skeleton-line--sm"></div>
-              </div>
-            </div>
-          </section>
-          <section
-            class="life-sidebar__card life-sidebar__card--events panel panel--glass"
-            aria-labelledby="h-events-finder"
-          >
-            <div class="life-sidebar__card-bar">
-              <h2 id="h-events-finder" class="life-sidebar__card-heading">Events</h2>
-              <a class="life-sidebar__signal-link" href="/signal-link.html">Signal group</a>
-              <button
-                type="button"
-                class="life-sidebar__card-expand"
-                id="events-finder-expand"
-                aria-label="Pop out events"
-                title="Pop out events"
-                aria-expanded="false"
-                aria-controls="mount-events-finder"
-              >
-                <svg class="life-sidebar__card-expand-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                  <path
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    d="M6.5 3H13v6.5M13 3L6 10M3 6v7h7"
-                  />
-                </svg>
-              </button>
-            </div>
-            <div
-              id="mount-events-finder"
-              class="life-sidebar__card-body life-sidebar__card-body--events"
-              role="region"
-              aria-labelledby="h-events-finder"
-            >
-              <div class="boot-skeleton-stack" aria-hidden="true">
-                <div class="boot-skeleton-line boot-skeleton-line--lg"></div>
-                <div class="boot-skeleton-line"></div>
-                <div class="boot-skeleton-line boot-skeleton-line--md"></div>
-                <div class="boot-skeleton-line"></div>
                 <div class="boot-skeleton-line boot-skeleton-line--sm"></div>
               </div>
             </div>
@@ -869,6 +902,6 @@
       </section>
     </div>
     </div>
-    <script type="module" src="/js/app.js?v=library-fill-20261218b"></script>
+    <script type="module" src="/js/app.js?v=trip-blurb-skip-1"></script>
   </body>
 </html>

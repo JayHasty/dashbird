@@ -1,5 +1,7 @@
 # LAN stack — local read/write sandbox for dev, UX testing, Playwright tool shots, desktop tiles.
 # Data lives in ./data/ only; nothing here pushes to cloud automatically.
+# Keep Notes are the exception: with KEEP_NOTES_SSH_HOST set, this stack reads and
+# writes the cloud folder (dashbird.jayhasty.com). Phone, laptop, and the site share it.
 # Cloud is the daily driver (dashbird.jayhasty.com). To refresh LAN from cloud:
 #   ./scripts/sync-from-cloud.sh
 # To push LAN data up only when you mean to:
@@ -16,6 +18,8 @@ services:
       - ./public:/app/public
       - ./src:/app/src
       - ./data:/app/data
+      # SSH key for Keep Notes on the cloud host. Not copied into the image.
+      - ${HOME}/.ssh:/run/host-ssh:ro
       # Linux: .desktop entries + ~/Applications AppImages for /api/open-desktop/* tiles
       - /usr/share/applications:/usr/share/applications:ro
       - ${LOCAL_APPLICATIONS_DIR:-${HOME}/.local/share/applications}:/root/.local/share/applications:ro

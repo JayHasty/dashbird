@@ -2,10 +2,40 @@
  * Google Keep-style scratch notes — one folder per note with note.txt + meta.json.
  * Optional image or voice attachment per note.
  */
-import { mkdir, readFile, writeFile, readdir, rm, stat } from 'node:fs/promises';
+import {
+  mkdir as mkdirLocal,
+  readFile as readFileLocal,
+  writeFile as writeFileLocal,
+  readdir as readdirLocal,
+  rm as rmLocal,
+  stat as statLocal,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import * as keepSsh from './keep-notes-ssh.js';
+
+function useCloudNotes() {
+  return keepSsh.enabled();
+}
+function mkdir(p, opts) {
+  return useCloudNotes() ? keepSsh.mkdir(p, opts) : mkdirLocal(p, opts);
+}
+function readFile(p, enc) {
+  return useCloudNotes() ? keepSsh.readFile(p, enc) : readFileLocal(p, enc);
+}
+function writeFile(p, data, enc) {
+  return useCloudNotes() ? keepSsh.writeFile(p, data, enc) : writeFileLocal(p, data, enc);
+}
+function readdir(p, opts) {
+  return useCloudNotes() ? keepSsh.readdir(p, opts) : readdirLocal(p, opts);
+}
+function rm(p, opts) {
+  return useCloudNotes() ? keepSsh.rm(p, opts) : rmLocal(p, opts);
+}
+function stat(p) {
+  return useCloudNotes() ? keepSsh.stat(p) : statLocal(p);
+}
 
 const PKG_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const KEEP_NOTES_ROOT = path.join(PKG_ROOT, 'data', 'keep-notes');
@@ -138,6 +168,7 @@ export async function listKeepNoteCategories(env = process.env) {
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function keepNotesRoot(env = process.env) {
+  if (keepSsh.enabled(env)) return keepSsh.remoteRoot(env);
   const override = String(env.KEEP_NOTES_ROOT || '').trim();
   if (override) return path.isAbsolute(override) ? override : path.join(PKG_ROOT, override);
   return KEEP_NOTES_ROOT;
@@ -162,6 +193,40 @@ function safeFilename(filename) {
 }
 
 /**
+ * @param {string} id
+ * @param {object} meta
+ * @param {string} body
+ */
+function noteFromMeta(id, meta, body) {
+  if (!meta || typeof meta !== 'object') return null;
+  /** @type {{ type: 'image' | 'voice', filename: string, mimeType: string } | null} */
+  let attachment = null;
+  const att = meta.attachment;
+  if (att && typeof att === 'object' && att.filename && att.type) {
+    const fn = safeFilename(att.filename);
+    if (fn) {
+      attachment = {
+        type: att.type === 'voice' ? 'voice' : 'image',
+        filename: fn,
+        mimeType: String(att.mimeType || ''),
+      };
+    }
+  }
+  return {
+    id,
+    title: String(meta.title || ''),
+    body: String(body || ''),
+    category: normalizeKeepNoteCategory(meta.category),
+    pinned: Boolean(meta.pinned),
+    archived: Boolean(meta.archived),
+    sortOrder: typeof meta.sortOrder === 'number' && Number.isFinite(meta.sortOrder) ? meta.sortOrder : null,
+    createdAt: String(meta.createdAt || ''),
+    updatedAt: String(meta.updatedAt || ''),
+    attachment,
+  };
+}
+
+/**
  * @param {string} dir
  */
 async function readNoteFromDir(dir) {
@@ -180,31 +245,7 @@ async function readNoteFromDir(dir) {
   } catch {
     body = '';
   }
-  /** @type {{ type: 'image' | 'voice', filename: string, mimeType: string } | null} */
-  let attachment = null;
-  const att = meta?.attachment;
-  if (att && typeof att === 'object' && att.filename && att.type) {
-    const fn = safeFilename(att.filename);
-    if (fn) {
-      attachment = {
-        type: att.type === 'voice' ? 'voice' : 'image',
-        filename: fn,
-        mimeType: String(att.mimeType || ''),
-      };
-    }
-  }
-  return {
-    id,
-    title: String(meta.title || ''),
-    body,
-    category: normalizeKeepNoteCategory(meta.category),
-    pinned: Boolean(meta.pinned),
-    archived: Boolean(meta.archived),
-    sortOrder: typeof meta.sortOrder === 'number' && Number.isFinite(meta.sortOrder) ? meta.sortOrder : null,
-    createdAt: String(meta.createdAt || ''),
-    updatedAt: String(meta.updatedAt || ''),
-    attachment,
-  };
+  return noteFromMeta(id, meta, body);
 }
 
 /**
@@ -226,9 +267,21 @@ export function compareKeepNotes(a, b) {
  * @param {{ archived?: 'exclude' | 'only' | 'all' }} [opts]
  */
 async function listKeepNotesRaw(env = process.env, opts = {}) {
+  const mode = opts.archived || 'exclude';
+  if (keepSsh.enabled(env)) {
+    const rows = await keepSsh.readAllNotes(env);
+    const notes = [];
+    for (const row of rows) {
+      const note = noteFromMeta(row.id, row.meta, row.body);
+      if (!note) continue;
+      if (mode === 'exclude' && note.archived) continue;
+      if (mode === 'only' && !note.archived) continue;
+      notes.push(note);
+    }
+    return notes;
+  }
   const root = keepNotesRoot(env);
   await mkdir(root, { recursive: true });
-  const mode = opts.archived || 'exclude';
   let entries;
   try {
     entries = await readdir(root, { withFileTypes: true });
@@ -662,6 +715,18 @@ export async function keepNoteAttachmentFile(id, filename, env = process.env) {
     throw err;
   }
   const filePath = path.join(noteDir(id, env), safe);
+  if (keepSsh.enabled(env)) {
+    const buf = await readFile(filePath);
+    const cacheDir = path.join('/tmp/keep-notes-cache', String(id || '').replace(/[^a-z0-9-]/gi, ''));
+    await mkdirLocal(cacheDir, { recursive: true });
+    const localPath = path.join(cacheDir, safe);
+    await writeFileLocal(localPath, buf);
+    return {
+      path: localPath,
+      mimeType: existing.attachment.mimeType || 'application/octet-stream',
+      size: buf.length,
+    };
+  }
   const st = await stat(filePath);
   return {
     path: filePath,

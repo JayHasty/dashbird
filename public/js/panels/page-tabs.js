@@ -47,6 +47,19 @@ export function mountPageTabs(mountEl, opts) {
 
   /** @returns {DashbirdPage} */
   function loadPage() {
+    try {
+      const requested = new URLSearchParams(location.search).get('page');
+      if (requested === 'main' || requested === 'now' || requested === 'network' || requested === 'settings') {
+        const url = new URL(location.href);
+        url.searchParams.delete('page');
+        const next = url.pathname + url.search + url.hash;
+        history.replaceState(null, '', next || '/');
+        localStorage.setItem(LS_PAGE_KEY, requested);
+        return requested;
+      }
+    } catch {
+      /* ignore */
+    }
     const p = localStorage.getItem(LS_PAGE_KEY);
     // house-hunter hidden for now — fall back to main if last page was that tab
     if (p === 'house-hunter') return 'main';

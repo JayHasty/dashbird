@@ -9,8 +9,9 @@
 #   CLOUD_DIR=/opt/dashbird
 #   SKIP_DOWN=1   # skip docker compose down (not recommended — SQLite may be open)
 #
-# Keep Notes (`data/keep-notes/`) and Takeout staging (`data/keep-import/`) are
-# not pulled — LAN and cloud each keep their own notes.
+# Keep Notes live only on the server. This pull does not copy them.
+# The laptop reads that folder over SSH when KEEP_NOTES_SSH_HOST is set.
+# Takeout staging (`data/keep-import/`) stays local.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,6 +21,7 @@ SKIP_DOWN="${SKIP_DOWN:-0}"
 
 RSYNC_DATA_EXCLUDES=(
   --exclude keep-notes/
+  --exclude keep-notes.retired-local/
   --exclude keep-import/
 )
 

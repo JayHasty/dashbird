@@ -7,13 +7,17 @@
  * Routes that spend Anthropic credits (one model run + up to a few web searches per video):
  *   POST /library/share, POST /api/video-library/items, POST /api/video-library/items/:id/recheck
  * They are bounded by VIDEO_LIBRARY_DAILY_LIMIT and are idempotent per TikTok post.
+ * GET …/media/:id fetches that post's video file from TikTok the first time, then serves the
+ * copy on disk. It does not spend model credits.
  * Routes that change stored data: the three above, POST …/decision, DELETE …/items/:id,
  * POST /projects, POST …/projects, DELETE …/projects/:projectId.
  */
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import express, { Router } from 'express';
+import { streamLibraryVideo } from '../lib/video-library-media.js';
 import { acceptSharedLink, requeueItem, videoLibraryStatus } from '../lib/video-library-pipeline.js';
+import { TiktokError } from '../lib/video-library-tiktok.js';
 import {
   VIDEO_LIBRARY_COVERS_DIR,
   addItemProject,
@@ -198,6 +202,27 @@ router.delete('/items/:id', (req, res) => {
     return;
   }
   res.json({ ok: true });
+});
+
+/** First play downloads the file from TikTok; later plays read the copy on disk. */
+router.get('/media/:id', async (req, res) => {
+  const id = parseId(req.params.id);
+  const item = id ? getItem(id) : null;
+  if (!item || item.status !== 'kept' || item.media === 'photo' || !item.videoId) {
+    res.status(404).end();
+    return;
+  }
+  try {
+    await streamLibraryVideo(item, res);
+  } catch (e) {
+    if (res.headersSent) {
+      if (!res.destroyed) res.destroy();
+      return;
+    }
+    const message = e instanceof TiktokError ? e.message : "This video didn't load.";
+    console.warn('[video-library] playback:', id, e instanceof TiktokError ? e.code : '', String(message).slice(0, 160));
+    res.status(502).json({ error: e instanceof TiktokError ? e.code : 'unavailable', message });
+  }
 });
 
 router.get('/cover/:id', (req, res) => {

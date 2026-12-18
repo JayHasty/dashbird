@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 const PKG_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const VIDEO_LIBRARY_DB_PATH = path.join(PKG_ROOT, 'data', 'video-library.db');
 export const VIDEO_LIBRARY_COVERS_DIR = path.join(PKG_ROOT, 'data', 'video-library', 'covers');
+export const VIDEO_LIBRARY_MEDIA_DIR = path.join(PKG_ROOT, 'data', 'video-library', 'media');
 
 export const ITEM_STATUSES = ['queued', 'processing', 'kept', 'rejected', 'error', 'duplicate'];
 
@@ -226,7 +227,8 @@ function topicsFor(db, itemId) {
 }
 
 /**
- * Row → the shape the API returns. `full` adds the raw transcript and description.
+ * Row → the shape the API returns. `full` adds the raw transcript. Description is always included
+ * so Watch can show the caption without a second fetch.
  * @param {DatabaseSync} db
  * @param {any} row
  * @param {{ full?: boolean }} [opts]
@@ -269,16 +271,14 @@ function toPublic(db, row, opts = {}) {
     userNote: row.user_note,
     topics: topicsFor(db, Number(row.id)),
     projects: projectsFor(db, Number(row.id)),
+    description: String(row.description || ''),
     descriptionSnippet: String(row.description || '').slice(0, 220),
   };
   for (const [col, key] of Object.entries(JSON_COLUMNS)) {
     const fallback = col === 'stats_json' || col === 'checks_json' || col === 'usage_json' ? {} : [];
     out[key] = parseJson(row[col], fallback);
   }
-  if (opts.full) {
-    out.description = row.description;
-    out.transcript = row.transcript;
-  }
+  if (opts.full) out.transcript = row.transcript;
   return out;
 }
 
@@ -577,7 +577,7 @@ export function listItems(query) {
     for (let k = 0; k < ors.length; k += 1) params.push(pat);
   }
 
-  const limit = Math.min(Math.max(Number(query.limit) || 60, 1), 200);
+  const limit = Math.min(Math.max(Number(query.limit) || 60, 1), 500);
   const offset = Math.max(Number(query.offset) || 0, 0);
   const whereSql = where.join(' AND ');
   const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM items i WHERE ${whereSql}`).get(...params)?.n || 0);

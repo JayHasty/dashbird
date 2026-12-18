@@ -11,25 +11,42 @@ import {
  * @param {unknown} content
  */
 function extractJsonObject(content) {
-  const raw = String(content || '').trim();
+  let raw = String(content || '').trim();
   if (!raw) return null;
+  const fence = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence && fence[1]) raw = fence[1].trim();
   try {
     const direct = JSON.parse(raw);
     if (direct && typeof direct === 'object') return direct;
   } catch {
     /* try a nested object */
   }
+  const first = raw.indexOf('{');
+  const last = raw.lastIndexOf('}');
+  if (first >= 0 && last > first) {
+    try {
+      const sliced = JSON.parse(raw.slice(first, last + 1));
+      if (sliced && typeof sliced === 'object' && !Array.isArray(sliced)) return sliced;
+    } catch {
+      /* fall through to bounded scan */
+    }
+  }
+  let attempts = 0;
   let end = raw.length;
-  while (end > 0) {
+  while (end > 0 && attempts < 24) {
     end = raw.lastIndexOf('}', end - 1);
-    if (end < 0) return null;
-    for (let start = raw.lastIndexOf('{', end); start >= 0; start = raw.lastIndexOf('{', start - 1)) {
+    if (end <= 0) return null;
+    let start = raw.lastIndexOf('{', end - 1);
+    while (start >= 0 && attempts < 24) {
+      attempts += 1;
       try {
         const parsed = JSON.parse(raw.slice(start, end + 1));
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
       } catch {
         /* keep scanning */
       }
+      if (start === 0) break;
+      start = raw.lastIndexOf('{', start - 1);
     }
   }
   return null;

@@ -1,0 +1,307 @@
+{
+  "slug": "puerto-rico",
+  "place": "San Juan, Puerto Rico",
+  "region": "Puerto Rico",
+  "timeZone": "America/Puerto_Rico",
+  "languages": ["es", "en"],
+  "lastVerifiedAt": "2026-12-18",
+  "coveredAreas": ["San Juan", "Carolina", "Río Piedras", "Cataño"],
+  "notes": "Reusable San Juan / Puerto Rico event-discovery memory. On return trips, load active Instagram handles + fallback calendars directly and only search for NEW venues/promoters not already listed here.",
+  "knownNeighborhoods": [
+    "Viejo San Juan (Old San Juan)",
+    "La Perla / Puerta de Tierra",
+    "Condado / Santurce",
+    "Río Piedras",
+    "Isla Verde (Carolina)"
+  ],
+  "instagramWatchlist": {
+    "active": [
+      {
+        "username": "icppr",
+        "area": "Viejo San Juan / Puerta de Tierra",
+        "kind": "aggregator",
+        "notes": "Instituto de Cultura Puertorriqueña — free cultural exhibits, theater, concerts, holiday events."
+      },
+      {
+        "username": "sjciudadcapital",
+        "area": "San Juan Municipal",
+        "kind": "aggregator",
+        "notes": "Municipio de San Juan — artisan markets, plazas, municipal holiday festivals."
+      },
+      {
+        "username": "museodesj",
+        "area": "Viejo San Juan",
+        "kind": "venue",
+        "defaultVenue": "Museo de San Juan, Calle Norzagaray, Viejo San Juan",
+        "defaultLat": 18.4677,
+        "defaultLon": -66.1157,
+        "notes": "High-yield bilingual flyers for free film screenings, workshops, and exhibitions."
+      },
+      {
+        "username": "discoverpuertorico",
+        "area": "Citywide roundup",
+        "kind": "aggregator",
+        "notes": "Official PR tourism feed — seasonal festivals, bowl games, major island-wide happenings."
+      },
+      {
+        "username": "elsanjuanhotel",
+        "area": "Isla Verde",
+        "kind": "venue",
+        "defaultVenue": "Fairmont El San Juan Hotel, 6063 Ave Isla Verde, Carolina",
+        "defaultLat": 18.4446,
+        "defaultLon": -66.0176,
+        "notes": "Nightly live lobby music, holiday dinners (Caña by José Enrique), Chico Cabaret."
+      },
+      {
+        "username": "clubbrava",
+        "area": "Isla Verde",
+        "kind": "venue",
+        "defaultVenue": "Club Brava, Fairmont El San Juan Hotel, Isla Verde, Carolina",
+        "defaultLat": 18.4446,
+        "defaultLon": -66.0176,
+        "notes": "Clean, high-signal DJ/after-party flyers with exact dates and lineups."
+      },
+      {
+        "username": "lafactoriapr",
+        "area": "Viejo San Juan",
+        "kind": "venue",
+        "defaultVenue": "La Factoría, 148 Calle San Sebastián, Viejo San Juan",
+        "defaultLat": 18.4672,
+        "defaultLon": -66.1173,
+        "notes": "Pulls in high-signal Collab posts from local salsa/vinyl promoters (e.g. @sabrrroso). Recurring: live salsa Sun/Mon 10 PM–2 AM."
+      },
+      {
+        "username": "vivobeachclub_",
+        "area": "Isla Verde",
+        "kind": "venue",
+        "defaultVenue": "Vivo Beach Club, Carr. 187, Isla Verde, Carolina",
+        "defaultLat": 18.4487,
+        "defaultLon": -66.0005,
+        "notes": "Big beachfront concerts & markets when in season; verify dates against Ticketera venue page."
+      },
+      {
+        "username": "latabernalupulo",
+        "area": "Viejo San Juan",
+        "kind": "venue",
+        "defaultVenue": "La Taberna Lúpulo, 151 Calle San Sebastián, Viejo San Juan",
+        "defaultLat": 18.4673,
+        "defaultLon": -66.1171,
+        "notes": "Craft beer bar; occasional special events/brewery runs."
+      },
+      {
+        "username": "laverguenzaprchinchorro",
+        "area": "Viejo San Juan",
+        "kind": "venue",
+        "defaultVenue": "La Vergüenza, 280 Calle Norzagaray, Viejo San Juan",
+        "defaultLat": 18.4682,
+        "defaultLon": -66.1149,
+        "notes": "Mostly vibe posts; live music typically Sundays in the adjacent alleyway."
+      },
+      {
+        "username": "scryer.rum",
+        "area": "Viejo San Juan / Río Piedras",
+        "kind": "venue",
+        "defaultVenue": "Scryer Rum Barrelhouse, 102 Calle San José, Viejo San Juan",
+        "defaultLat": 18.4654,
+        "defaultLon": -66.1178,
+        "notes": "Old San Juan barrelhouse tours ($30) + Río Piedras café live shows (also check Eventbrite/StayHappening)."
+      }
+    ],
+    "collabDiscovered": [
+      {
+        "username": "sabrrroso",
+        "area": "Viejo San Juan",
+        "discoveredVia": "lafactoriapr",
+        "notes": "Salsa vinyl & brass sets at La Factoría."
+      },
+      {
+        "username": "vivapr.co",
+        "area": "Citywide roundup",
+        "discoveredVia": "collab",
+        "notes": "Local PR events & live music guide; also runs public web calendar at vivapr.co."
+      },
+      {
+        "username": "prbreweryrun",
+        "area": "Viejo San Juan / Metro",
+        "discoveredVia": "latabernalupulo",
+        "notes": "Puerto Rico Brewery Run Series."
+      }
+    ],
+    "skipOnInstagram": [
+      {
+        "username": "plateapr",
+        "reason": "Restricted profile (age/login gate blocks logged-out scrapers)",
+        "useInstead": "https://www.plateapr.com/eventos"
+      },
+      {
+        "username": "oceanlabbrewingco",
+        "reason": "Restricted profile (21+ alcohol gate blocks logged-out scrapers)",
+        "useInstead": "https://oceanlabbrewery.com/"
+      },
+      {
+        "username": "the.cannon.club",
+        "reason": "not_found (handle does not exist)",
+        "useInstead": "https://thecannonclub.com/"
+      },
+      {
+        "username": "los3cuernos",
+        "reason": "no_items (private or inactive; casual bar with no event calendar)",
+        "useInstead": null
+      },
+      {
+        "username": "latarima.pr",
+        "reason": "Local zine, not a venue",
+        "useInstead": null
+      },
+      {
+        "username": "libros787",
+        "reason": "Online book catalog / pickup only; no event flyers posted",
+        "useInstead": "https://libros787.com/"
+      }
+    ]
+  },
+  "fallbackCalendars": [
+    {
+      "name": "Platea PR",
+      "url": "https://www.plateapr.com/eventos",
+      "kind": "local-guide",
+      "priority": "high",
+      "area": "San Juan / Island-wide",
+      "tripPanelNote": "HTML calendar without inline JSON-LD lat/lon; needs HTML/LLM + Nominatim parser for auto-ingest.",
+      "notes": "Best single local Puerto Rico calendar: markets, free cultural events, live music, workshops, seasonal hubs (e.g. /eventos/navidad)."
+    },
+    {
+      "name": "VIVA PR Live Music",
+      "url": "https://vivapr.co/en/eventos/musica-en-vivo",
+      "kind": "local-guide",
+      "priority": "high",
+      "area": "San Juan / Island-wide",
+      "tripPanelNote": "HTML calendar without inline JSON-LD lat/lon.",
+      "notes": "Concerts, residencies, salsa/bomba nights, and underground Old San Juan shows (e.g. Shipwreck Studios)."
+    },
+    {
+      "name": "Ticketera PR",
+      "url": "https://www.ticketera.com/puerto-rico",
+      "kind": "ticketing",
+      "priority": "high",
+      "area": "San Juan / Island-wide",
+      "tripPanelNote": "JS/HTML ticketing catalog.",
+      "notes": "Primary PR ticketing platform: Coliseo de PR, Coca-Cola Music Hall, CBA Santurce, Vivo Beach Club (/events/venue/vivo-beach-club), Comedy Lab Old San Juan."
+    },
+    {
+      "name": "PRTicket",
+      "url": "https://boletos.prticket.com/",
+      "kind": "ticketing",
+      "priority": "high",
+      "area": "San Juan / Island-wide",
+      "tripPanelNote": "HTML ticketing catalog.",
+      "notes": "Winter league baseball (Cangrejeros de Santurce at Estadio Hiram Bithorn), theaters, local concerts."
+    },
+    {
+      "name": "SalsaVida San Juan",
+      "url": "https://www.salsavida.com/event/puerto-rico/san-juan/live-salsa-at-la-factoria/",
+      "kind": "niche-guide",
+      "priority": "medium",
+      "area": "San Juan",
+      "notes": "Weekly salsa socials and live salsa nights across San Juan."
+    },
+    {
+      "name": "StayHappening San Juan",
+      "url": "https://stayhappening.com/san+juan",
+      "kind": "aggregator",
+      "priority": "high",
+      "area": "San Juan",
+      "tripPanelNote": "Works natively in Dashbird Trip search (returns JSON-LD + lat/lon).",
+      "notes": "High yield in built-in Trip scraper."
+    },
+    {
+      "name": "Eventbrite San Juan",
+      "url": "https://www.eventbrite.com/d/pr--san-juan/events/",
+      "kind": "aggregator",
+      "priority": "high",
+      "area": "San Juan",
+      "tripPanelNote": "Works natively in Dashbird Trip search (returns JSON-LD + lat/lon).",
+      "notes": "Reliable structured events for San Juan."
+    },
+    {
+      "name": "The Cannon Club",
+      "url": "https://thecannonclub.com/",
+      "facebookUrl": "https://www.facebook.com/CannonClubPR/",
+      "kind": "venue",
+      "priority": "medium",
+      "area": "Viejo San Juan",
+      "recurringSchedule": "Live piano/jazz nightly 6:30–9:30 PM (215 Calle San Sebastián; $10 OnStage Piano Room cover, free general/garden seating)."
+    },
+    {
+      "name": "La Factoría",
+      "url": "https://lafactoriavsj.com/",
+      "kind": "venue",
+      "priority": "medium",
+      "area": "Viejo San Juan",
+      "recurringSchedule": "Live salsa (La 51) Sun & Mon 10 PM–2 AM in Shing A'Ling (free); DJs Tue–Sat; electronic DJs in El Final Fri–Tue."
+    },
+    {
+      "name": "Vivo Beach Club",
+      "url": "https://vivobeachclub.com/",
+      "ticketingUrl": "https://www.ticketera.com/events/venue/vivo-beach-club",
+      "facebookUrl": "https://www.facebook.com/vivo-beach-club",
+      "kind": "venue",
+      "priority": "medium",
+      "area": "Isla Verde"
+    },
+    {
+      "name": "Ocean Lab Brewing Co.",
+      "url": "https://oceanlabbrewery.com/",
+      "kind": "venue",
+      "priority": "low",
+      "area": "Isla Verde"
+    },
+    {
+      "name": "La Taberna Lúpulo",
+      "url": "https://www.latabernalupulo.com/",
+      "facebookUrl": "https://www.facebook.com/tabernalupulo",
+      "kind": "venue",
+      "priority": "low",
+      "area": "Viejo San Juan"
+    },
+    {
+      "name": "La Vergüenza",
+      "url": "https://laverguenzapr.com/",
+      "kind": "venue",
+      "priority": "low",
+      "area": "Viejo San Juan",
+      "recurringSchedule": "Live music typically Sundays in the adjacent alleyway (280 Calle Norzagaray)."
+    },
+    {
+      "name": "Scryer Rum Barrelhouse",
+      "url": "https://scryerrum.com/",
+      "kind": "venue",
+      "priority": "low",
+      "area": "Viejo San Juan / Río Piedras",
+      "notes": "Bookable $30 rum tours in OSJ; Río Piedras café hosts indie shows on Eventbrite/StayHappening."
+    },
+    {
+      "name": "Shipwreck Studios",
+      "url": "https://vivapr.co/en/eventos/musica-en-vivo",
+      "kind": "venue",
+      "priority": "medium",
+      "area": "Viejo San Juan",
+      "notes": "Underground electronic / showcase venue in Old San Juan discovered via VIVA PR; check IG/VIVA PR on return trips."
+    },
+    {
+      "name": "Comedy Lab (Hotel Rumbao)",
+      "url": "https://www.ticketera.com/events/category/teatros",
+      "kind": "venue",
+      "priority": "medium",
+      "area": "Viejo San Juan",
+      "notes": "Stand-up comedy room at 100 C. Brumbaugh, Old San Juan; tickets via Ticketera."
+    }
+  ],
+  "discoveryQueriesForNewVenues": [
+    "site:instagram.com (\"Viejo San Juan\" OR \"Santurce\" OR \"Río Piedras\" OR \"Isla Verde\") (\"lineup\" OR \"boletos\" OR \"música en vivo\" OR \"bazar\") 2027",
+    "\"new bar\" OR \"new venue\" OR \"live music\" \"San Juan\" \"Puerto Rico\" opened OR events",
+    "site:plateapr.com/eventos San Juan",
+    "site:vivapr.co/en/eventos San Juan",
+    "site:ticketera.com \"San Juan\" OR \"Viejo San Juan\" OR \"Isla Verde\""
+  ]
+}

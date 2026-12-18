@@ -12,6 +12,7 @@ import {
   getKeepNote,
   KEEP_NOTES_ROOT,
   keepNoteAttachmentFile,
+  keepNotesRoot,
   listKeepNoteCategories,
   listKeepNotes,
   rememberKeepNoteCategory,
@@ -26,7 +27,7 @@ router.use(express.json({ limit: '14mb' }));
 
 router.get('/meta', (_req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
-  res.json({ ok: true, root: KEEP_NOTES_ROOT });
+  res.json({ ok: true, root: keepNotesRoot(), cloud: keepNotesRoot() !== KEEP_NOTES_ROOT });
 });
 
 router.get('/categories', async (_req, res) => {

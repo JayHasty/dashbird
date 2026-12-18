@@ -47,24 +47,6 @@ router.get('/', async (_req, res) => {
     ]);
     /** @type {Record<string, unknown>} */
     const out = { ...criteria };
-    // Away preview/auto: expose NYC (etc.) filter cities for the UI without
-    // permanently overwriting saved Bay criteria on disk.
-    if (
-      (geo.locationMode === 'preview' || geo.locationMode === 'away') &&
-      Array.isArray(geo.homeCities) &&
-      geo.homeCities.length
-    ) {
-      const filters =
-        out.filters && typeof out.filters === 'object'
-          ? { .../** @type {object} */ (out.filters) }
-          : {};
-      filters.cities = [...geo.homeCities];
-      if (geo.maxMiles != null && Number.isFinite(geo.maxMiles)) {
-        filters.maxMiles = geo.maxMiles;
-      }
-      out.filters = filters;
-      out.awayFiltersActive = true;
-    }
     res.setHeader('Cache-Control', 'private, no-store');
     res.json({
       ok: true,

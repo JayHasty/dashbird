@@ -184,8 +184,8 @@ body.dashy--deferred-ready .boot-deferred {
   align-items: stretch;
   width: 100%;
   flex: 0 0 auto;
-  height: calc(100% - 1.5rem);
-  min-height: calc(100% - 1.5rem);
+  height: 100%;
+  min-height: 100%;
   overflow: hidden;
 }
 
@@ -380,6 +380,74 @@ body.dashy--deferred-ready .boot-deferred {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
+}
+
+.trip-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.trip-ask__bar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  padding: 0.55rem 0.6rem 0.5rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 210, 140, 0.7);
+  background: rgba(255, 176, 46, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 220, 160, 0.12);
+}
+
+.trip-ask__q {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #fff4df;
+}
+
+.trip-ask__when {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  color: #ffd28c;
+}
+
+.trip-ask__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  margin-top: 0.1rem;
+}
+
+.trip-ask__yes,
+.trip-ask__no {
+  appearance: none;
+  width: 100%;
+  margin: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.38rem 0.4rem;
+  cursor: pointer;
+}
+
+.trip-ask__yes {
+  border: 1px solid rgba(255, 214, 140, 0.9);
+  background: #f0b429;
+  color: #2a1c04;
+}
+
+.trip-ask__no {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff4df;
 }
 
 .events-finder__view-toggle {
@@ -683,6 +751,15 @@ body.dashy--deferred-ready .boot-deferred {
 .events-cal__day:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+.events-cal__day--blocked,
+.events-cal__day--blocked:disabled {
+  opacity: 1;
+  color: rgba(186, 198, 214, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: default;
+  pointer-events: none;
 }
 
 .settings-page__modal .events-cal {
@@ -7069,6 +7146,7 @@ body.chat-sidebar-resizer--dragging {
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  flex-shrink: 0;
   gap: 0.4rem;
   padding: 0.65rem clamp(0.75rem, 2vw, 1.5rem);
   position: sticky;
@@ -22937,17 +23015,109 @@ body.dev-request-mobile-open {
 
 
 /* —— Job Watch (left rail) —— */
-/* Never shrink: siblings are flex 0 0 auto, so a shrinkable card collapses to a sliver. */
+/* Stay a fixed block. Home used to grow with every event card (~600 of them),
+   which pushed Home's heading and Trip off the first screen. */
 .life-sidebar__card--job-watch {
   flex: 0 0 auto;
 }
 
 .life-sidebar__card-body--job-watch {
-  /* Cards are taller than the old rows — keep a scrollable stack. */
-  max-height: min(28rem, 52vh);
+  max-height: min(14rem, 30vh);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+}
+
+/* Events is the first screen. Opportunity Watch and Local News follow in the rail scroll. */
+.life-sidebar__card--events {
+  flex: 0 0 100%;
+  min-height: 0;
+  max-height: none;
+}
+
+.life-sidebar__card--events > .life-sidebar__card-body--events,
+.life-sidebar__card--events > .life-sidebar__card-body--trip {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+/* Trip list fills the card. Filters collapsing should lengthen the cards, not leave a gap. */
+.life-sidebar__card--events > .life-sidebar__card-body--trip {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.life-sidebar__card--events .trip-panel__body,
+.life-sidebar__card--events .trip-panel__open,
+.life-sidebar__card--events .trip-panel__browser {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* `.events-finder { display: flex }` would otherwise ignore the hidden attribute. */
+.life-sidebar__card--events > [hidden] {
+  display: none !important;
+}
+
+.events-rail-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.events-rail-tabs__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.events-rail-tabs__tab,
+.events-rail-tabs__add {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.15rem 0.35rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.events-rail-tabs__tab--active {
+  color: var(--text, #e8eaed);
+  background: rgba(126, 200, 255, 0.16);
+}
+
+.events-rail-tabs__tab--solo {
+  background: transparent;
+  color: var(--muted);
+  cursor: default;
+  padding-left: 0;
+}
+
+.events-rail-tabs__add {
+  flex: 0 0 auto;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
 }
 
 /* Filters open: grow the pane so every checkbox group is on-screen. */
@@ -23515,7 +23685,7 @@ body.dashy--page-now .page-view--now {
 
 .now-pm {
   display: grid;
-  grid-template-columns: 4.6rem minmax(0, 1fr);
+  grid-template-columns: 5.4rem minmax(0, 1fr);
   gap: 0.7rem;
   align-items: center;
 }
@@ -23534,20 +23704,10 @@ body.dashy--page-now .page-view--now {
 
 .now-pm__face {
   display: block;
-  width: 4.5rem;
-  height: 4.5rem;
-  filter: drop-shadow(0 0 7px rgba(240, 186, 78, 0.45));
-}
-
-.now-pm__bulb {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: now-bot-glow 2.4s ease-in-out infinite;
-}
-
-@keyframes now-bot-glow {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.55; }
+  width: 5.4rem;
+  height: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.35));
 }
 
 .now-pm__bubble {
@@ -23752,5 +23912,360 @@ body.dashy--page-now .page-view--now {
 
 .now-capture--goal select {
   flex: 0 0 auto;
+}
+
+.trip-panel__home-label {
+  margin: 0.15rem 0.15rem 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted, #9aa3b2);
+}
+
+.trip-panel__status {
+  margin: 0;
+}
+
+.trip-panel__tools,
+.trip-panel__row,
+.trip-panel__dates,
+.trip-panel__find,
+.trip-panel__map-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.trip-panel__tools {
+  justify-content: flex-end;
+}
+
+.trip-panel .events-finder__view-toggle {
+  margin-left: 0;
+}
+
+.trip-panel__primary {
+  color: var(--text, #e8eaed);
+  border-color: rgba(156, 196, 255, 0.45);
+}
+
+.trip-panel__empty,
+.trip-panel__summary,
+.trip-panel__note,
+.trip-panel__when,
+.trip-panel__count {
+  margin: 0;
+  color: var(--muted, #9aa3b2);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.trip-panel__title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+
+.trip-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+}
+
+.trip-panel__head .events-finder__view-toggle {
+  margin-left: auto;
+}
+
+.trip-panel__draft,
+.trip-panel__ended,
+.trip-panel__open {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.trip-panel__draft,
+.trip-panel__ended,
+.trip-panel__reminder {
+  padding: 0.45rem 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.trip-panel__reminder {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.trip-panel__reminder--due {
+  border-color: rgba(245, 197, 66, 0.55);
+  background: rgba(245, 197, 66, 0.08);
+}
+
+.trip-panel__reminder-details summary {
+  cursor: pointer;
+  font-size: 0.72rem;
+  color: var(--muted, #9aa3b2);
+}
+
+.trip-panel__draft-title {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted, #9aa3b2);
+}
+
+.trip-panel__form,
+.trip-panel__add,
+.trip-panel__past {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.trip-panel__add summary,
+.trip-panel__past summary {
+  cursor: pointer;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted, #9aa3b2);
+}
+
+.trip-panel__picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.72rem;
+  color: var(--muted, #9aa3b2);
+}
+
+.trip-panel__site-list {
+  margin: 0.15rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.trip-panel__site-list a {
+  color: #9cc4ff;
+}
+
+.trip-panel__sites-window {
+  width: min(36rem, 100%);
+  height: auto;
+  min-height: 0;
+  max-height: min(78vh, 46rem);
+}
+
+.trip-panel__sites-body {
+  overflow: auto;
+  padding: 0.85rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.trip-panel__sites-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.trip-panel__sites-totals {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #b7c2d6;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-panel__sites-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.trip-panel__site-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.7rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid rgba(156, 196, 255, 0.12);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.trip-panel__site-row--special {
+  border-color: rgba(156, 196, 255, 0.3);
+  background: rgba(156, 196, 255, 0.07);
+}
+
+.trip-panel__site-row--manual {
+  border-color: rgba(240, 180, 41, 0.28);
+  background: rgba(240, 180, 41, 0.06);
+}
+
+.trip-panel__site-row--due {
+  border-color: rgba(240, 180, 41, 0.65);
+  background: rgba(240, 180, 41, 0.14);
+}
+
+.trip-panel__site-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.trip-panel__site-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.trip-panel__site-title {
+  color: #eef3ff;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.trip-panel__site-copy a {
+  color: #9cc4ff;
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
+.trip-panel__site-count {
+  flex: 0 0 auto;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(139, 147, 167, 0.16);
+  color: #9aa4ba;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-panel__site-count--has {
+  background: rgba(94, 211, 144, 0.18);
+  color: #7ee2a8;
+}
+
+.trip-panel__site-meta {
+  margin: 0;
+  font-size: 0.76rem;
+  color: #99a6bd;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-panel__site-row--new {
+  padding: 0.35rem 0.45rem;
+  border-radius: 8px;
+  background: rgba(240, 180, 41, 0.12);
+}
+
+.trip-panel__sites-add {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.trip-panel__site-row .events-finder__view-toggle {
+  flex: 0 0 auto;
+}
+
+.life-sidebar__card--events .trip-panel__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+  align-content: start;
+  grid-auto-rows: max-content;
+}
+
+.life-sidebar__card--events .trip-panel__list > .events-finder__card {
+  height: auto;
+  min-height: max-content;
+  align-self: start;
+}
+
+.trip-panel__map-backdrop {
+  z-index: 80;
+}
+
+.trip-panel__map-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.trip-panel__pen {
+  position: absolute;
+  z-index: 1100;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.15rem;
+  height: 2.15rem;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 8px;
+  background: rgba(20, 26, 36, 0.92);
+  color: #fff4df;
+  cursor: pointer;
+}
+
+.trip-panel__pen--on {
+  background: #9333ea;
+  border-color: rgba(233, 213, 255, 0.95);
+  color: #ffffff;
+}
+
+.trip-panel__map--draw.leaflet-container {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.trip-panel__map-backdrop .leaflet-control-attribution {
+  display: block;
+  font-size: 0.6rem;
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.trip-panel__map-help,
+.trip-panel__map-msg,
+.trip-panel__find,
+.trip-panel__map-actions {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0.35rem 0.75rem 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--muted, #9aa3b2);
+}
+
+.trip-panel__map-actions,
+.trip-panel__find {
+  padding-bottom: 0.45rem;
+}
+
+.trip-panel-host {
+  margin: 0 0 0.75rem;
 }
 

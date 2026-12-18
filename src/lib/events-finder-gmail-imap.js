@@ -371,7 +371,7 @@ export async function fetchGmailMessageListViaImap(email, appPassword, env = pro
  * @param {string} email
  * @param {string} appPassword
  * @param {NodeJS.ProcessEnv} [env]
- * @param {{ maxMessages?: number, query?: string, days?: number }} [opts]
+ * @param {{ maxMessages?: number, query?: string, days?: number, uids?: number[] }} [opts]
  * @returns {Promise<{
  *   ok: boolean,
  *   email: string,
@@ -403,11 +403,15 @@ export async function fetchGmailWeeklyMessagesViaImap(email, appPassword, env = 
   try {
     /** @type {number[]} */
     let uids = [];
-    try {
-      uids = await client.search({ gmraw: query }, { uid: true });
-    } catch {
-      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-      uids = await client.search({ since }, { uid: true });
+    if (Array.isArray(opts.uids) && opts.uids.length) {
+      uids = opts.uids.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0);
+    } else {
+      try {
+        uids = await client.search({ gmraw: query }, { uid: true });
+      } catch {
+        const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+        uids = await client.search({ since }, { uid: true });
+      }
     }
     if (!Array.isArray(uids)) uids = [];
     const slice = uids.slice(-maxMessages);
@@ -485,8 +489,9 @@ export async function fetchGmailWeeklyMessagesViaImap(email, appPassword, env = 
       // OBJECTID emailId sometimes equals threadId — not a real message id.
       if (gmailId && gmailId === gmailThreadId) gmailId = null;
       const to = formatAddressList(parsed?.to) || '';
-      const text = cleanEmailPlainText(parsed?.text || '', { maxLen: 2_500 });
-      const htmlText = cleanEmailPlainText(parsed?.html || '', { maxLen: 2_500 });
+      const textMax = Math.min(Math.max(Number(opts.textMaxLen) || 2_500, 200), 20_000);
+      const text = cleanEmailPlainText(parsed?.text || '', { maxLen: textMax });
+      const htmlText = cleanEmailPlainText(parsed?.html || '', { maxLen: textMax });
       messages.push({
         id: String(uid),
         threadId: gmailThreadId,

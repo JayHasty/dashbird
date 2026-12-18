@@ -49,6 +49,8 @@ data/events-finder-notable.json
 data/events-finder-series-watches.json
 data/events-finder-site-passwords.json
 data/events-finder-travel-briefs.json
+data/trips.json
+data/trip-cities/
 data/events-finder-flight-modules.json
 data/luma-events-cache.json
 data/gcal-ics-events-cache.json
@@ -92,6 +94,7 @@ data/dev-requests/*
 !data/dev-requests/.gitkeep
 data/keep-notes/*
 !data/keep-notes/.gitkeep
+data/keep-notes.retired-local/
 data/dev-requests.db
 data/dev-requests.db-wal
 data/dev-requests.db-shm

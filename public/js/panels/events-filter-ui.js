@@ -139,6 +139,8 @@ export function checksToAttendance(checks) {
  *   dateFrom?: string | null,
  *   dateTo?: string | null,
  *   dates?: string[] | null,
+ *   windowFrom?: string | null,
+ *   windowTo?: string | null,
  *   onChange?: () => void,
  * }} [opts]
  * @returns {{
@@ -201,6 +203,14 @@ export function createRangeCalendar(opts = {}) {
   const now = new Date();
   let viewYear = now.getFullYear();
   let viewMonth = now.getMonth();
+  /** Inclusive YYYY-MM-DD bounds. Days outside are shown grey and cannot be picked. */
+  let windowFrom = /^\d{4}-\d{2}-\d{2}$/.test(String(opts.windowFrom || '')) ? String(opts.windowFrom) : '';
+  let windowTo = /^\d{4}-\d{2}-\d{2}$/.test(String(opts.windowTo || '')) ? String(opts.windowTo) : '';
+  if (windowFrom && windowTo && windowFrom > windowTo) {
+    const swap = windowFrom;
+    windowFrom = windowTo;
+    windowTo = swap;
+  }
   const initialDates = normalizeDateList(opts.dates);
   /** @type {Set<string>} */
   let selectedDays = new Set(
@@ -214,6 +224,37 @@ export function createRangeCalendar(opts = {}) {
   /** True when the current drag actually changed selection. */
   let dragDirty = false;
 
+  /**
+   * @param {string} ymd
+   */
+  function inWindow(ymd) {
+    if (!windowFrom && !windowTo) return true;
+    if (windowFrom && ymd < windowFrom) return false;
+    if (windowTo && ymd > windowTo) return false;
+    return true;
+  }
+
+  function clipToWindow() {
+    if (!windowFrom && !windowTo) return;
+    selectedDays = new Set([...selectedDays].filter(inWindow));
+  }
+
+  function focusWindowMonth() {
+    const first = windowFrom || [...selectedDays].sort()[0];
+    const d = parseYmd(first);
+    if (!d) return;
+    viewYear = d.getFullYear();
+    viewMonth = d.getMonth();
+  }
+
+  if (windowFrom || windowTo) {
+    if (!selectedDays.size && !initialDates.length && !opts.dateFrom) {
+      selectedDays = new Set(expandDateRange(windowFrom, windowTo));
+    }
+    clipToWindow();
+    focusWindowMonth();
+  }
+
   function emitChange() {
     if (onChange) onChange();
   }
@@ -225,6 +266,7 @@ export function createRangeCalendar(opts = {}) {
    * @returns {boolean} whether selection changed
    */
   function applyDay(ymd, btn, mode) {
+    if (!inWindow(ymd) || btn.classList.contains(`${prefix}__day--blocked`)) return false;
     if (mode === 'add') {
       if (selectedDays.has(ymd)) return false;
       selectedDays.add(ymd);
@@ -250,7 +292,13 @@ export function createRangeCalendar(opts = {}) {
     if (!el || typeof /** @type {Element} */ (el).closest !== 'function') return null;
     const btn = /** @type {Element} */ (el).closest(`.${prefix}__day`);
     if (!btn || !(btn instanceof HTMLElement) || !grid.contains(btn)) return null;
-    if (!btn.dataset.ymd || btn.classList.contains(`${prefix}__day--empty`)) return null;
+    if (
+      !btn.dataset.ymd ||
+      btn.classList.contains(`${prefix}__day--empty`) ||
+      btn.classList.contains(`${prefix}__day--blocked`)
+    ) {
+      return null;
+    }
     return btn;
   }
 
@@ -290,10 +338,19 @@ export function createRangeCalendar(opts = {}) {
       btn.className = `${prefix}__day`;
       btn.textContent = String(day);
       btn.dataset.ymd = ymd;
-      btn.disabled = disabled;
-      btn.tabIndex = disabled ? -1 : 0;
+      const blocked = !inWindow(ymd);
+      if (blocked) {
+        btn.classList.add(`${prefix}__day--blocked`);
+        btn.disabled = true;
+        btn.tabIndex = -1;
+        btn.setAttribute('aria-disabled', 'true');
+        btn.title = 'Outside this trip';
+      } else {
+        btn.disabled = disabled;
+        btn.tabIndex = disabled ? -1 : 0;
+      }
 
-      if (selectedDays.has(ymd)) {
+      if (!blocked && selectedDays.has(ymd)) {
         btn.classList.add(`${prefix}__day--selected`);
         btn.setAttribute('aria-pressed', 'true');
       } else {
@@ -390,6 +447,7 @@ export function createRangeCalendar(opts = {}) {
     setRange(from, to, dates) {
       const list = normalizeDateList(dates);
       selectedDays = new Set(list.length ? list : expandDateRange(from, to));
+      clipToWindow();
       const first = [...selectedDays].sort()[0];
       if (first) {
         const d = parseYmd(first);
@@ -397,6 +455,8 @@ export function createRangeCalendar(opts = {}) {
           viewYear = d.getFullYear();
           viewMonth = d.getMonth();
         }
+      } else {
+        focusWindowMonth();
       }
       paint();
     },
@@ -565,6 +625,7 @@ function compareCityLabels(a, b) {
  *   classPrefix?: string,
  *   cities?: string[],
  *   selected?: string[] | null,
+ *   groupLabel?: string,
  *   onChange?: () => void,
  * }} [opts]
  * @returns {{
@@ -581,7 +642,7 @@ export function createCityChecks(opts = {}) {
   const root = document.createElement('div');
   root.className = `${prefix}__checkboxes ${prefix}__checkboxes--cities`;
   root.setAttribute('role', 'group');
-  root.setAttribute('aria-label', 'Cities');
+  root.setAttribute('aria-label', opts.groupLabel || 'Cities');
 
   /** @type {HTMLInputElement[]} */
   let inputs = [];

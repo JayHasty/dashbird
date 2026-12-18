@@ -11,60 +11,93 @@
     -->
     <link rel="manifest" href="/library/manifest.webmanifest?v=2" crossorigin="use-credentials" />
     <link rel="icon" type="image/png" href="/library/icon-192.png" />
-    <link rel="stylesheet" href="/library/library.css?v=7" />
+    <link rel="stylesheet" href="/library/library.css?v=16" />
     <script>
+      if (window.top !== window.self) document.documentElement.classList.add('is-embed');
       if ('serviceWorker' in navigator) navigator.serviceWorker.register('/library/sw.js');
     </script>
   </head>
   <body>
-    <header class="bar">
-      <div class="bar__inner">
-        <h1 class="bar__title">Library</h1>
-        <a class="bar__home" href="/">dashbird</a>
+    <header class="topbar glass" role="banner">
+      <div class="topbar__row topbar__row--top">
+        <div class="topbar__head">
+          <a class="brand" href="/">dashbird</a>
+          <nav class="topbar__tabs-mount" aria-label="Dashboard pages">
+            <div class="topbar__tabs" role="tablist">
+              <a class="topbar__tab" href="/?page=main">Main</a>
+              <a class="topbar__tab" href="/?page=now">Now</a>
+              <a class="topbar__tab" href="/?page=network">Network</a>
+              <a class="topbar__tab" href="/?page=settings">Settings</a>
+              <a class="topbar__tab topbar__tab--active" href="/library/" aria-current="page">Library</a>
+            </div>
+          </nav>
+        </div>
+        <div class="topbar__end">
+          <div
+            id="mount-topbar-context"
+            class="topbar__context"
+            aria-label="Current location"
+          ></div>
+          <div
+            id="mount-view-mode"
+            class="topbar__view-mode"
+            aria-label="Desktop or mobile view"
+          ></div>
+        </div>
       </div>
     </header>
 
     <main class="page">
       <section id="notice" class="notice" role="status" aria-live="polite" hidden></section>
 
-      <form id="add-form" class="add" autocomplete="off">
-        <label class="visually-hidden" for="add-url">TikTok link</label>
-        <input id="add-url" class="add__input" type="text" inputmode="url" placeholder="Paste a TikTok link" />
-        <button class="btn btn--primary" type="submit">Add</button>
-      </form>
-      <p id="add-msg" class="add__msg" role="status" aria-live="polite"></p>
-
       <section id="pending" class="pending" aria-label="Being checked" hidden>
         <h2 class="pending__title">Being checked</h2>
         <div id="pending-list" class="pending__list"></div>
       </section>
 
-      <div class="tabs" role="tablist" aria-label="Library views">
-        <button id="tab-kept" class="tab" type="button" role="tab" aria-controls="panel-kept" aria-selected="true">
-          Library <span id="count-kept" class="tab__count"></span>
-        </button>
-        <button
-          id="tab-rejected"
-          class="tab"
-          type="button"
-          role="tab"
-          aria-controls="panel-rejected"
-          aria-selected="false"
-        >
-          Rejected <span id="count-rejected" class="tab__count"></span>
-        </button>
+      <div class="tabs-row">
+        <div class="tabs" role="tablist" aria-label="Library views">
+          <button id="tab-kept" class="tab" type="button" role="tab" aria-controls="panel-kept" aria-selected="true">
+            Library <span id="count-kept" class="tab__count"></span>
+          </button>
+          <button
+            id="tab-rejected"
+            class="tab"
+            type="button"
+            role="tab"
+            aria-controls="panel-rejected"
+            aria-selected="false"
+          >
+            Rejected <span id="count-rejected" class="tab__count"></span>
+          </button>
+        </div>
+        <div id="add-root" class="tabs-row__add">
+          <button id="add-open" class="btn btn--primary" type="button" aria-expanded="false" aria-controls="add-pop">
+            Add
+          </button>
+          <div id="add-pop" class="add-pop" hidden>
+            <form id="add-form" class="add" autocomplete="off">
+              <label class="add-pop__ask" for="add-url">Paste a TikTok link</label>
+              <input id="add-url" class="add__input" type="text" inputmode="url" placeholder="https://www.tiktok.com/…" />
+              <button class="btn btn--primary" type="submit">Add</button>
+            </form>
+            <p id="add-msg" class="add__msg" role="status" aria-live="polite"></p>
+          </div>
+        </div>
       </div>
 
       <section id="panel-kept" role="tabpanel" aria-labelledby="tab-kept">
         <section class="folders" aria-labelledby="folders-title">
-          <h2 id="folders-title" class="folders__title">Folders</h2>
+          <div class="folders__head">
+            <h2 id="folders-title" class="folders__title">Folders</h2>
+            <div id="projects" class="projects" aria-label="Projects"></div>
+          </div>
           <p class="folders__note">The collection names stay. These six are the doors in front of them.</p>
+          <label class="visually-hidden" for="search">Search topics and videos</label>
+          <input id="search" class="search" type="search" placeholder="Search topics and videos" />
           <div id="folder-doors" class="folders__doors"></div>
           <div id="folder-tags" class="folders__tags" hidden></div>
         </section>
-        <label class="visually-hidden" for="search">Search topics and videos</label>
-        <input id="search" class="search" type="search" placeholder="Search topics and videos" />
-        <div id="projects" class="projects" aria-label="Projects"></div>
         <div id="topics" class="topics" aria-label="Topics"></div>
         <div id="kept-heading" class="list-heading" hidden></div>
         <div id="kept-list" class="cards"></div>
@@ -80,6 +113,7 @@
       <p id="status-line" class="status-line"></p>
     </main>
 
-    <script type="module" src="/library/library.js?v=7"></script>
+    <script type="module" src="/library/library.js?v=12"></script>
+    <script type="module" src="/library/site-header.js?v=1"></script>
   </body>
 </html>

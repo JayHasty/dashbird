@@ -3,7 +3,6 @@
  */
 import { haversineMiles } from './dashboard-geo.js';
 import { resolveDashboardWeatherLatLon } from './hero-weather-location.js';
-import { resolveActiveLocation } from './resolve-active-location.js';
 
 /** @typedef {{ lat: number, lon: number, zip: string | null, city: string | null, place: string | null, stateAbbrev: string | null, stateName: string | null }} DashboardGeo */
 
@@ -574,33 +573,19 @@ export function citiesWithinRadius(lat, lon, miles, opts = {}) {
  * >}
  */
 export async function resolveEventsFinderGeo(env = process.env) {
-  const active = await resolveActiveLocation({ env });
-  const useAway = active.mode === 'preview' || active.mode === 'away';
-  const loc = useAway
-    ? {
-        lat: active.lat,
-        lon: active.lon,
-        zip: active.zip,
-        city: active.city,
-        place: active.place,
-        stateAbbrev: active.stateAbbrev,
-        stateName: active.stateName,
-      }
-    : await resolveDashboardWeatherLatLon(env);
+  // Home stays on the dashboard ZIP. A trip has its own event list.
+  const loc = await resolveDashboardWeatherLatLon(env);
   let city = loc.city;
   if (!city && loc.place) {
     city = String(loc.place).split(',')[0].trim() || null;
   }
   const targets = selectEventsSearchTargets({
-    mode: active.mode,
+    mode: 'home',
     zip: loc.zip,
     city,
     place: loc.place,
     stateAbbrev: loc.stateAbbrev,
     stateName: loc.stateName,
-    label: active.label,
-    awayProfile: active.awayProfile,
-    events: useAway ? active.events : null,
   });
   const locationSlugs = targets.eventbriteSlugs;
   const draft = {
@@ -619,13 +604,13 @@ export async function resolveEventsFinderGeo(env = process.env) {
     homeCities: targets.homeCities,
     locationSlug: eventbriteListingSlug(draft),
     locationSlugs,
-    locationMode: active.mode,
+    locationMode: 'home',
     nycSearch: targets.nycSearch,
     includeNycMeetupPins: targets.includeNycMeetupPins,
     webpageSeedProfileId: targets.webpageSeedProfileId,
     facebookLocation: targets.facebookPlace,
     partifulRegion: targets.partifulRegion,
-    maxMiles: useAway ? active.events.maxMiles : null,
+    maxMiles: null,
   };
 }
 

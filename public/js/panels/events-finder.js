@@ -2158,7 +2158,13 @@ export function mountEventsFinder(root) {
   listStatus.textContent = 'Loading events…';
   listEl.append(listStatus);
 
-  root.append(toolbar, filterPanel, listEl);
+  const tripAsk = document.createElement('div');
+  tripAsk.id = 'mount-trip-ask';
+  tripAsk.className = 'trip-ask';
+  tripAsk.hidden = true;
+
+  root.append(toolbar, tripAsk, filterPanel, listEl);
+  document.dispatchEvent(new CustomEvent('dashbird-trip-ask-ready'));
 
   /** @type {{ lookFor: string, skip: string, blacklist: string, scrape?: object, hiddenEventIds: string[], skippedEvents: object[], favoriteEventIds: string[], calendarAddedEventIds: string[], conferenceWatchlist: string[] } | null} */
   let taste = null;

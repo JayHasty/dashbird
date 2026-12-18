@@ -3,7 +3,8 @@
  *
  * TikTok's public post page embeds the post as JSON in a rehydration <script>. From it we take
  * the description, creator, post date, on-screen text and the auto-caption track (WebVTT), which
- * together are what the judge reads.
+ * together are what the judge reads. The same JSON names a play URL; Watch downloads that file
+ * once and replays it from disk.
  *
  * Every outbound request is pinned to a TikTok hostname allowlist and to public addresses, hop by
  * hop, because the first URL comes from a share sheet and later ones come from TikTok's own JSON.
@@ -35,7 +36,9 @@ const MEDIA_DOMAINS = [
 const MAX_PAGE_BYTES = 6 * 1024 * 1024;
 const MAX_CAPTION_BYTES = 1024 * 1024;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
 const MAX_TRANSCRIPT_CHARS = 14_000;
+const PLAY_TARGET_BITRATE = 1_000_000;
 
 export class TiktokError extends Error {
   /**
@@ -157,16 +160,34 @@ async function readCapped(res, maxBytes) {
 }
 
 /**
- * GET with manual redirects; every hop must stay on the allowlist and on a public address.
- * @param {string} startUrl
- * @param {{ allow: 'page' | 'media', maxBytes: number, cookies?: string, accept?: string, timeoutMs?: number }} opts
- * @returns {Promise<{ finalUrl: string, status: number, body: Buffer, setCookies: string[], contentType: string }>}
+ * Session cookies from the post page. Image and caption fetches only send them back to
+ * tiktok.com. A video file often lives on a TikTok CDN, so playback sends them to any host
+ * already on the media allowlist — still TikTok, still checked hop by hop.
+ * @param {string} hostname
+ * @param {string | undefined} cookies
+ * @param {'media' | undefined} scope
  */
-async function guardedGet(startUrl, opts) {
+function cookiesForHost(hostname, cookies, scope) {
+  if (!cookies) return '';
+  const host = String(hostname || '').toLowerCase();
+  if (scope === 'media' && isMediaHost(host)) return cookies;
+  if (/(^|\.)tiktok\.com$/i.test(host)) return cookies;
+  return '';
+}
+
+/**
+ * GET with manual redirects; every hop must stay on the allowlist and on a public address.
+ * The body is left unread so a video can stream.
+ * @param {string} startUrl
+ * @param {{ allow: 'page' | 'media', cookies?: string, cookieScope?: 'media', accept?: string, timeoutMs?: number, signal?: AbortSignal }} opts
+ */
+async function guardedOpen(startUrl, opts) {
   const hostOk = opts.allow === 'page' ? isPageHost : isMediaHost;
   let current = startUrl;
   /** @type {string[]} */
   const setCookies = [];
+  const timeout = AbortSignal.timeout(opts.timeoutMs || 20_000);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
   for (let hop = 0; hop < 6; hop += 1) {
     let u;
     try {
@@ -192,16 +213,12 @@ async function guardedGet(startUrl, opts) {
       Accept: opts.accept || 'text/html,application/xhtml+xml,*/*;q=0.8',
     };
     if (opts.allow === 'media') headers.Referer = 'https://www.tiktok.com/';
-    // Browser cookie semantics: session cookies from tiktok.com only go back to tiktok.com hosts.
-    if (opts.cookies && /(^|\.)tiktok\.com$/i.test(u.hostname)) headers.Cookie = opts.cookies;
+    const cookie = cookiesForHost(u.hostname, opts.cookies, opts.cookieScope);
+    if (cookie) headers.Cookie = cookie;
 
     let res;
     try {
-      res = await fetch(safeUrl, {
-        headers,
-        redirect: 'manual',
-        signal: AbortSignal.timeout(opts.timeoutMs || 20_000),
-      });
+      res = await fetch(safeUrl, { headers, redirect: 'manual', signal });
     } catch (e) {
       throw new TiktokError('unreachable', `Couldn't reach TikTok (${String(e?.name || 'network error')}).`, {
         retryable: true,
@@ -216,16 +233,32 @@ async function guardedGet(startUrl, opts) {
       current = new URL(loc, safeUrl).toString();
       continue;
     }
-    const body = await readCapped(res, opts.maxBytes);
     return {
       finalUrl: safeUrl,
       status: res.status,
-      body,
+      response: res,
       setCookies,
       contentType: String(res.headers.get('content-type') || ''),
     };
   }
   throw new TiktokError('too_many_redirects', 'TikTok kept redirecting that link.', { retryable: true });
+}
+
+/**
+ * @param {string} startUrl
+ * @param {{ allow: 'page' | 'media', maxBytes: number, cookies?: string, cookieScope?: 'media', accept?: string, timeoutMs?: number }} opts
+ * @returns {Promise<{ finalUrl: string, status: number, body: Buffer, setCookies: string[], contentType: string }>}
+ */
+async function guardedGet(startUrl, opts) {
+  const opened = await guardedOpen(startUrl, opts);
+  const body = await readCapped(opened.response, opts.maxBytes);
+  return {
+    finalUrl: opened.finalUrl,
+    status: opened.status,
+    body,
+    setCookies: opened.setCookies,
+    contentType: opened.contentType,
+  };
 }
 
 /**
@@ -434,9 +467,68 @@ export function normalizeItemStruct(item) {
 }
 
 /**
+ * @param {unknown} raw
+ */
+function coerceMediaUrl(raw) {
+  const url = String(raw || '')
+    .trim()
+    .replace(/\\u002F/g, '/')
+    .replace(/&amp;/g, '&');
+  if (url.startsWith('//')) return `https:${url}`;
+  if (url.startsWith('http://')) return `https://${url.slice('http://'.length)}`;
+  if (!url.startsWith('https://')) return '';
+  return url;
+}
+
+/**
+ * @param {unknown} codec
+ */
+function isHevc(codec) {
+  const c = String(codec || '').toLowerCase();
+  return c.includes('h265') || c.includes('hevc') || c.includes('bytevc');
+}
+
+/**
+ * Playable file URLs for one post, best first. HEVC is used only when the post has nothing
+ * a normal browser can decode. The direct play URL and the watermarked download URL are
+ * fallbacks after the bitrate list.
+ * @param {any} video itemStruct.video
+ * @returns {string[]}
+ */
+export function pickPlayUrls(video) {
+  /** @type {{ url: string, bitrate: number, hevc: boolean, rank: number }[]} */
+  const found = [];
+  const add = (/** @type {unknown} */ raw, /** @type {unknown} */ bitrate, /** @type {unknown} */ codec, /** @type {number} */ rank) => {
+    const url = coerceMediaUrl(raw);
+    if (!url || found.some((row) => row.url === url)) return;
+    found.push({ url, bitrate: Number(bitrate) || 0, hevc: isHevc(codec), rank });
+  };
+  for (const row of Array.isArray(video?.bitrateInfo) ? video.bitrateInfo : []) {
+    const addr = row?.PlayAddr || row?.playAddr || {};
+    const list = addr.UrlList || addr.urlList || [];
+    add(list[0], row?.Bitrate ?? row?.bitrate, row?.CodecType || row?.codecType, 0);
+  }
+  const struct = video?.PlayAddrStruct || video?.playAddrStruct || {};
+  const structList = struct.UrlList || struct.urlList || [];
+  add(structList[0], 0, '', 1);
+  add(video?.playAddr, 0, '', 1);
+  add(video?.downloadAddr, 0, '', 2);
+
+  const h264 = found.filter((row) => !row.hevc);
+  const pool = (h264.length ? h264 : found).slice();
+  pool.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    const da = a.bitrate ? Math.abs(a.bitrate - PLAY_TARGET_BITRATE) : 5_000_000;
+    const db = b.bitrate ? Math.abs(b.bitrate - PLAY_TARGET_BITRATE) : 5_000_000;
+    return da - db;
+  });
+  return pool.slice(0, 3).map((row) => row.url);
+}
+
+/**
  * Fetch a post page and pull the post out of it.
  * @param {{ videoId: string, handle?: string }} ref
- * @returns {Promise<{ post: TiktokPost, cookies: string }>}
+ * @returns {Promise<{ post: TiktokPost, cookies: string, playUrls: string[] }>}
  */
 export async function fetchTiktokPost(ref) {
   // Always ask for the /video/ form: the /photo/ page for a slideshow comes back without the
@@ -476,7 +568,34 @@ export async function fetchTiktokPost(ref) {
     .map((c) => c.split(';')[0])
     .filter(Boolean)
     .join('; ');
-  return { post: normalizeItemStruct(item), cookies };
+  return { post: normalizeItemStruct(item), cookies, playUrls: pickPlayUrls(item?.video) };
+}
+
+/**
+ * Open a TikTok video URL. The body is left unread so the caller can stream it to disk
+ * and to the browser together. Caller must read or cancel `response.body`.
+ * @param {string} url
+ * @param {string} [cookies]
+ * @param {AbortSignal} [signal]
+ */
+export async function openTiktokMedia(url, cookies = '', signal) {
+  const opened = await guardedOpen(url, {
+    allow: 'media',
+    cookies,
+    cookieScope: 'media',
+    accept: '*/*',
+    timeoutMs: 180_000,
+    signal,
+  });
+  const declared = Number(opened.response.headers.get('content-length') || 0);
+  const type = opened.contentType.toLowerCase();
+  const badStatus = opened.status !== 200 && opened.status !== 206;
+  const badType = type.includes('text/html') || type.includes('application/json');
+  if (badStatus || badType || declared > MAX_VIDEO_BYTES) {
+    await opened.response.body?.cancel().catch(() => {});
+    throw new TiktokError('unavailable', "TikTok didn't send the video.", { retryable: true });
+  }
+  return opened.response;
 }
 
 /**

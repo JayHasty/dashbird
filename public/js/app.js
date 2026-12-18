@@ -70,7 +70,7 @@ function showPage(page) {
   if (mobile) mobile.hidden = true;
   if (page === 'now' && !nowLoaded) {
     nowLoaded = true;
-    import('./panels/now.js')
+    import('./panels/now.js?v=now-robot-1')
       .then(({ mountNow }) => {
         mountNow(document.getElementById('mount-now'));
       })
@@ -241,8 +241,13 @@ async function mountDeferredPanels(config) {
       }),
     ),
     mountWhenReady('events-finder', () =>
-      import('./panels/events-finder.js?v=bonobofest-detail-3').then(({ mountEventsFinder }) => {
+      import('./panels/events-finder.js?v=trip-ask-bar-1').then(({ mountEventsFinder }) => {
         mountEventsFinder(document.getElementById('mount-events-finder'));
+      }),
+    ),
+    mountWhenReady('trip', () =>
+      import('./panels/trip-panel.js?v=trip-purple-2').then(({ mountTripPanel }) => {
+        mountTripPanel(document.getElementById('mount-trip'));
       }),
     ),
     mountWhenReady('local-news', () =>
@@ -281,7 +286,7 @@ async function mainMobile() {
 
   const [{ mountViewModeToggle }, { mountMobileShell }] = await Promise.all([
     import('./panels/view-mode-toggle.js'),
-    import('./panels/mobile-shell.js?v=library-fill-20261218b'),
+    import('./panels/mobile-shell.js?v=now-robot-1'),
   ]);
 
   mountViewModeToggle(document.getElementById('mount-view-mode'));
@@ -365,7 +370,7 @@ async function mainDesktop() {
     { mountCalendar },
   ] = await Promise.all([
     import('./panels/view-mode-toggle.js'),
-    import('./panels/page-tabs.js'),
+    import('./panels/page-tabs.js?v=site-header-20261218b'),
     import('./panels/sky-sidebar-toggle.js'),
     import('./panels/tasks-keep-collapse.js'),
     import('./panels/bookmarks.js'),
@@ -420,13 +425,13 @@ async function mainDesktop() {
     })
     .catch((e) => console.error('Keep notes mount failed:', e));
 
-  void import('./panels/dev-sticky-note.js')
+  void import('./panels/dev-sticky-note.js?v=scratch-bars-1')
     .then(({ mountDevStickyNote }) => {
       mountDevStickyNote();
     })
     .catch((e) => console.error('Dev sticky mount failed:', e));
 
-  void import('./panels/daily-scratch-sticky.js')
+  void import('./panels/daily-scratch-sticky.js?v=scratch-bars-1')
     .then(({ mountDailyScratchSticky }) => {
       mountDailyScratchSticky();
     })

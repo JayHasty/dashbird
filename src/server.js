@@ -93,6 +93,8 @@ import jobWatchRouter from './routes/job-watch.js';
 import { startBigEventsDailyRefreshScheduler } from './lib/events-finder-conference-watchlist-schedule.js';
 import { startFlightModuleScheduler } from './lib/events-finder-flight-module.js';
 import { startTravelBriefDailyRefreshScheduler } from './lib/events-finder-travel-brief.js';
+import tripsRouter from './routes/trips.js';
+import { clearStuckTripSearch } from './lib/trips-store.js';
 
 import { startGmailWeeklySummaryScheduler } from './lib/gmail-weekly-summary-synth.js';
 import { startExtremePriorityPoller } from './lib/gmail-extreme-priority.js';
@@ -219,6 +221,7 @@ app.use('/api/events-finder/telegram', eventsFinderTelegramRouter);
 app.use('/api/events-finder/signal', eventsFinderSignalRouter);
 app.use('/api/events-finder/big-events', eventsFinderBigEventsRouter);
 app.use('/api/events-finder/notable', eventsFinderNotableRouter);
+app.use('/api/trips', tripsRouter);
 app.use('/api/manual-calendar-events', manualCalendarEventsRouter);
 app.use('/api/gmail-daily-summary', gmailWeeklySummaryRouter);
 app.use('/api/gmail-weekly-summary', gmailWeeklySummaryRouter); // legacy alias
@@ -300,6 +303,9 @@ app.listen(port, '0.0.0.0', () => {
   kick(() => startFlightModuleScheduler(), 1185);
   kick(() => startTravelBriefDailyRefreshScheduler(), 1195);
   kick(() => startGmailWeeklySummaryScheduler(), 1250);
+  kick(() => {
+    void clearStuckTripSearch().catch((e) => console.warn('[trips]', e?.message || e));
+  }, 1320);
   kick(() => startExtremePriorityPoller(), 1280);
   kick(() => startVideoLibraryWorker(), 1300);
   kick(() => startNowExecutiveScheduler(), 1400);

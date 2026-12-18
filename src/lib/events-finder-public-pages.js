@@ -9,7 +9,6 @@ import {
   bayAreaCityCoords,
   eventbriteListingSlug,
   resolveEventsFinderGeo,
-  selectEventsSearchTargetsFromActive,
 } from './events-finder-geo.js';
 import { normalizeEventImageUrl } from './events-finder-store.js';
 
@@ -557,16 +556,7 @@ function partifulExploreEventToNormalized(ev) {
  * @returns {Promise<{ events: object[], ok: boolean, url: string, error?: string }>}
  */
 export async function fetchPartifulExploreListing(env = process.env) {
-  let regionOverride = '';
-  try {
-    const { resolveActiveLocation } = await import('./resolve-active-location.js');
-    const active = await resolveActiveLocation({ env });
-    const region = selectEventsSearchTargetsFromActive(active).partifulRegion;
-    if (region) regionOverride = region;
-  } catch {
-    /* keep env/default */
-  }
-  const region = String(regionOverride || env.PARTIFUL_EXPLORE_REGION || PARTIFUL_EXPLORE_REGION)
+  const region = String(env.PARTIFUL_EXPLORE_REGION || PARTIFUL_EXPLORE_REGION)
     .trim()
     .toLowerCase() || PARTIFUL_EXPLORE_REGION;
   const url = `https://partiful.com/explore/${region}`;

@@ -192,31 +192,6 @@ export async function loadWebpageListingPins(env = process.env) {
     out.push({ label: pin.label, url, host });
   }
 
-  // Away-base seed URLs only for an explicit stay in that profile's city.
-  // Climate Week NYC is not a fallback for Bay home or for a non-NY trip.
-  try {
-    const { resolveActiveLocation } = await import('./resolve-active-location.js');
-    const { selectEventsSearchTargetsFromActive } = await import('./events-finder-geo.js');
-    const active = await resolveActiveLocation({ env });
-    const seedProfileId = selectEventsSearchTargetsFromActive(active).webpageSeedProfileId;
-    if (seedProfileId) {
-      const seedPath = path.join(root, 'src/data/away-events-seed-urls.json');
-      const seeds = JSON.parse(await readFile(seedPath, 'utf8'));
-      const urls = Array.isArray(seeds?.[seedProfileId]) ? seeds[seedProfileId] : [];
-      for (const url of urls) {
-        const href = String(url || '').trim();
-        if (!/^https?:\/\//i.test(href)) continue;
-        const host = hostnameFromHref(href);
-        if (!host) continue;
-        const key = href.toLowerCase().replace(/\/+$/, '');
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push({ label: 'Away seed', url: href, host });
-      }
-    }
-  } catch {
-    /* no away seeds */
-  }
   return out;
 }
 

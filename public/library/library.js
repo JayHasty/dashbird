@@ -158,6 +158,11 @@ const state = {
   /** @type {any} */
   watched: null,
   pollTimer: 0,
+  feedOpen: false,
+  /** @type {any[]} */
+  feed: [],
+  feedIndex: 0,
+  feedSound: true,
 };
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -620,11 +625,15 @@ function renderKept() {
   const heading = $('kept-heading');
   heading.replaceChildren();
   const project = state.projects.find((p) => p.id === state.projectId);
-  heading.hidden = !(project || state.topic || state.q.trim());
+  const filtered = Boolean(project || state.topic || state.q.trim());
+  const canWatch = state.kept.length > 0;
+  heading.hidden = !filtered && !canWatch;
+  const lead = el('span', { class: 'list-heading__lead' });
   if (project || state.topic) {
     const label = [project?.name, state.topic].filter(Boolean).join(' · ');
-    heading.append(
-      el('span', null, [el('strong', { text: label }), ` · ${plural(state.keptTotal, 'video', 'videos')}`]),
+    lead.append(el('strong', { text: label }), ` · ${plural(state.keptTotal, 'video', 'videos')}`);
+    lead.append(
+      ' ',
       el('button', {
         class: 'linkish',
         type: 'button',
@@ -637,8 +646,19 @@ function renderKept() {
       }),
     );
   } else if (state.q.trim()) {
+    lead.append(`${plural(state.keptTotal, 'video', 'videos')} matching “${state.q.trim()}”`);
+  } else if (canWatch) {
+    lead.append(plural(state.keptTotal, 'video', 'videos'));
+  }
+  if (filtered || canWatch) heading.append(lead);
+  if (canWatch) {
     heading.append(
-      el('span', { text: `${plural(state.keptTotal, 'video', 'videos')} matching “${state.q.trim()}”` }),
+      el('button', {
+        class: 'btn btn--primary list-heading__watch',
+        type: 'button',
+        text: 'Watch',
+        onclick: openFeed,
+      }),
     );
   }
 
@@ -653,7 +673,7 @@ function renderKept() {
           ? 'Nothing in this project yet.'
           : filtered
             ? 'Nothing in the library matches that.'
-            : 'Nothing here yet. Share a TikTok to Library from your phone, or paste a link above.',
+            : 'Nothing here yet. Share a TikTok to Library from your phone, or tap Add.',
       }),
     );
     return;
@@ -1030,6 +1050,17 @@ function setAddMessage(text, bad = false) {
   msg.classList.toggle('add__msg--bad', bad);
 }
 
+/**
+ * @param {boolean} open
+ */
+function setAddOpen(open) {
+  const pop = $('add-pop');
+  const btn = $('add-open');
+  pop.hidden = !open;
+  btn.setAttribute('aria-expanded', String(open));
+  if (open) $('add-url').focus();
+}
+
 async function onAdd(/** @type {Event} */ ev) {
   ev.preventDefault();
   const input = /** @type {HTMLInputElement} */ ($('add-url'));
@@ -1042,6 +1073,8 @@ async function onAdd(/** @type {Event} */ ev) {
       body: state.projectId ? { url, projectId: state.projectId } : { url },
     });
     input.value = '';
+    setAddMessage('');
+    setAddOpen(false);
     state.watchId = data.item.id;
     await refreshAll();
   } catch (e) {
@@ -1070,6 +1103,7 @@ function readShareParams() {
     );
   }
   if (shareError) {
+    setAddOpen(true);
     setAddMessage(
       shareError === 'not_a_post'
         ? "That TikTok link wasn't a video or photo post."
@@ -1081,10 +1115,280 @@ function readShareParams() {
   if (added || shareError) window.history.replaceState(null, '', window.location.pathname);
 }
 
+/**
+ * @param {any} item
+ */
+function feedTags(item) {
+  const topics = Array.isArray(item.topics) ? item.topics.map((/** @type {unknown} */ t) => String(t || '').trim()).filter(Boolean) : [];
+  if (topics.length) return topics.slice(0, 8);
+  const tags = Array.isArray(item.hashtags) ? item.hashtags : [];
+  return tags
+    .map((/** @type {unknown} */ t) => String(t || '').trim())
+    .filter(Boolean)
+    .slice(0, 8)
+    .map((/** @type {string} */ t) => (t.startsWith('#') ? t : `#${t}`));
+}
+
+/**
+ * @param {any} item
+ */
+function feedText(item) {
+  const description = String(item.description || item.descriptionSnippet || '').trim();
+  if (description) return description;
+  return [item.title, item.summary].filter(Boolean).join('\n');
+}
+
+/**
+ * @param {any} item
+ */
+function feedCaption(item) {
+  const who = item.creatorHandle ? `@${item.creatorHandle}` : String(item.creatorName || '').trim();
+  const text = feedText(item);
+  const tags = feedTags(item);
+  return el('div', { class: 'feed__caption' }, [
+    who ? el('p', { class: 'feed__who', text: who }) : null,
+    text ? el('p', { class: 'feed__text', text }) : null,
+    tags.length
+      ? el(
+          'div',
+          { class: 'feed__tags' },
+          tags.map((/** @type {string} */ tag) => el('span', { class: 'feed__tag', text: tag })),
+        )
+      : null,
+  ]);
+}
+
+/**
+ * @param {HTMLVideoElement} video
+ */
+function onFeedTap(video) {
+  if (!state.feedSound || video.muted) {
+    state.feedSound = true;
+    for (const node of document.querySelectorAll('#feed video')) {
+      /** @type {HTMLVideoElement} */ (node).muted = false;
+    }
+    void video.play().catch(() => {});
+    return;
+  }
+  if (video.paused) void video.play().catch(() => {});
+  else video.pause();
+}
+
+/**
+ * @param {HTMLVideoElement} video
+ * @param {number} index
+ */
+function playFeedVideo(video, index) {
+  video.muted = !state.feedSound;
+  const attempt = video.play();
+  attempt?.catch((err) => {
+    if (err?.name === 'AbortError' || index !== state.feedIndex) return;
+    state.feedSound = false;
+    video.muted = true;
+    void video.play().catch(() => {});
+  });
+}
+
+function syncFeedPlayback() {
+  const scroller = document.getElementById('feed-scroller');
+  if (!scroller) return;
+  [...scroller.children].forEach((slide, i) => {
+    const video = slide.querySelector('video');
+    if (!(video instanceof HTMLVideoElement)) return;
+    const near = Math.abs(i - state.feedIndex) <= 1;
+    if (!near) {
+      video.pause();
+      if (video.getAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
+      return;
+    }
+    const src = video.dataset.src || '';
+    if (src && video.getAttribute('src') !== src) video.src = src;
+    if (i === state.feedIndex) playFeedVideo(video, i);
+    else video.pause();
+  });
+}
+
+function onFeedScroll() {
+  const scroller = document.getElementById('feed-scroller');
+  if (!scroller || !state.feed.length) return;
+  const h = scroller.clientHeight || 1;
+  const i = Math.max(0, Math.min(state.feed.length - 1, Math.round(scroller.scrollTop / h)));
+  if (i === state.feedIndex) return;
+  state.feedIndex = i;
+  syncFeedPlayback();
+}
+
+/**
+ * @param {number} delta
+ */
+function scrollFeed(delta) {
+  const scroller = document.getElementById('feed-scroller');
+  if (!scroller) return;
+  const next = Math.max(0, Math.min(state.feed.length - 1, state.feedIndex + delta));
+  scroller.scrollTo({ top: next * scroller.clientHeight, behavior: 'smooth' });
+}
+
+/**
+ * @param {KeyboardEvent} ev
+ */
+function onFeedKey(ev) {
+  if (!state.feedOpen) return;
+  if (ev.key === 'Escape') {
+    ev.preventDefault();
+    closeFeed(false);
+    return;
+  }
+  const scroller = document.getElementById('feed-scroller');
+  if (!scroller) return;
+  if (ev.key === 'ArrowDown' || ev.key === 'PageDown') {
+    ev.preventDefault();
+    scrollFeed(1);
+  } else if (ev.key === 'ArrowUp' || ev.key === 'PageUp') {
+    ev.preventDefault();
+    scrollFeed(-1);
+  } else if (ev.key === ' ') {
+    const video = scroller.children[state.feedIndex]?.querySelector('video');
+    if (video instanceof HTMLVideoElement) {
+      ev.preventDefault();
+      onFeedTap(video);
+    }
+  }
+}
+
+/**
+ * @param {any} item
+ */
+function feedSlide(item) {
+  const stage = el('div', { class: 'feed__stage' });
+  const playable = item.media !== 'photo' && item.videoId;
+  if (item.hasCover) {
+    const img = el('img', { class: 'feed__still', alt: '' });
+    img.setAttribute('src', `${API}/cover/${item.id}`);
+    stage.append(img);
+  }
+  if (playable) {
+    const video = /** @type {HTMLVideoElement} */ (
+      el('video', { class: 'feed__video', playsinline: true, loop: true, preload: 'none' })
+    );
+    video.dataset.src = `${API}/media/${item.id}`;
+    video.disablePictureInPicture = true;
+    let started = false;
+    video.addEventListener('play', () => {
+      started = true;
+      stage.classList.remove('is-paused');
+    });
+    video.addEventListener('pause', () => {
+      if (started && !video.ended) stage.classList.add('is-paused');
+    });
+    video.addEventListener('error', () => {
+      if (stage.querySelector('.feed__miss')) return;
+      stage.classList.add('is-broken');
+      stage.querySelector('.feed__caption')?.append(el('p', { class: 'feed__miss', text: "Couldn't play this video." }));
+    });
+    stage.append(video, el('div', { class: 'feed__paused', 'aria-hidden': 'true', text: '▶' }));
+  }
+  stage.append(feedCaption(item));
+  stage.addEventListener('click', (ev) => {
+    const target = /** @type {Element} */ (ev.target);
+    if (target?.closest?.('.feed__caption')) return;
+    const video = stage.querySelector('video');
+    if (video instanceof HTMLVideoElement) onFeedTap(video);
+  });
+  return el('section', { class: 'feed__slide', 'data-id': String(item.id), 'aria-label': itemLabel(item) }, [stage]);
+}
+
+function renderFeed() {
+  document.getElementById('feed')?.remove();
+  const scroller = el('div', { id: 'feed-scroller', class: 'feed__scroller' });
+  for (const item of state.feed) scroller.append(feedSlide(item));
+  scroller.addEventListener('scroll', onFeedScroll, { passive: true });
+  const root = el(
+    'div',
+    { id: 'feed', class: 'feed', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Watch' },
+    [
+      el('button', {
+        class: 'feed__close',
+        type: 'button',
+        'aria-label': 'Close',
+        text: '×',
+        onclick: () => closeFeed(false),
+      }),
+      scroller,
+    ],
+  );
+  document.body.classList.add('feed-open');
+  document.body.append(root);
+  document.getElementById('feed')?.querySelector('button')?.focus();
+}
+
+/**
+ * @param {boolean} [fromPop]
+ */
+function closeFeed(fromPop = false) {
+  if (!state.feedOpen) return;
+  state.feedOpen = false;
+  state.feed = [];
+  document.getElementById('feed')?.remove();
+  document.body.classList.remove('feed-open');
+  document.removeEventListener('keydown', onFeedKey);
+  if (!fromPop && history.state?.libraryFeed) history.back();
+}
+
+function openFeed() {
+  if (!state.kept.length || state.feedOpen) return;
+  state.feedOpen = true;
+  state.feed = state.kept.map((item) => ({ ...item }));
+  state.feedIndex = 0;
+  state.feedSound = true;
+  history.pushState({ libraryFeed: 1 }, '');
+  renderFeed();
+  document.addEventListener('keydown', onFeedKey);
+  syncFeedPlayback();
+  void fillFeed();
+}
+
+async function fillFeed() {
+  if (!state.feedOpen || state.kept.length >= state.keptTotal) return;
+  const params = new URLSearchParams({ status: 'kept', limit: '500' });
+  if (state.topic) params.set('topic', state.topic);
+  if (state.projectId) params.set('project', String(state.projectId));
+  if (state.q.trim()) params.set('q', state.q.trim());
+  let data;
+  try {
+    data = await api(`/items?${params}`);
+  } catch {
+    return;
+  }
+  if (!state.feedOpen) return;
+  const scroller = document.getElementById('feed-scroller');
+  if (!scroller) return;
+  const have = new Set(state.feed.map((item) => item.id));
+  for (const item of data.items || []) {
+    if (have.has(item.id)) continue;
+    have.add(item.id);
+    state.feed.push(item);
+    scroller.append(feedSlide(item));
+  }
+}
+
 function init() {
   readShareParams();
 
   $('add-form').addEventListener('submit', onAdd);
+  $('add-open').addEventListener('click', () => setAddOpen($('add-pop').hidden));
+  document.addEventListener('click', (ev) => {
+    if ($('add-pop').hidden) return;
+    if ($('add-root').contains(/** @type {Node} */ (ev.target))) return;
+    setAddOpen(false);
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !$('add-pop').hidden && !state.feedOpen) {
+      setAddOpen(false);
+    }
+  });
   $('tab-kept').addEventListener('click', () => {
     state.tab = 'kept';
     renderTabs();
@@ -1105,6 +1409,9 @@ function init() {
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void refreshAll().catch(() => {});
+  });
+  window.addEventListener('popstate', () => {
+    if (state.feedOpen) closeFeed(true);
   });
 
   renderTabs();

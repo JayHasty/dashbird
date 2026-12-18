@@ -25,6 +25,7 @@ import {
   fetchWeeklySummaryMail,
   gmailWeeklySummaryDays,
 } from './gmail-weekly-summary-fetch.js';
+import { noticeTripsInMail } from './trip-gmail-scan.js';
 import {
   itemFingerprint,
   keepNewestSourceOnly,
@@ -447,6 +448,13 @@ export async function runGmailWeeklySummaryScan(env = process.env, opts = {}) {
     const scanYmd = gmailWeeklySummaryLocalParts(new Date(), tz).ymd;
     const guide = await loadGmailDailySummaryGuide(env);
     const mail = await fetchWeeklySummaryMail(env, { forceRefresh: forceMail });
+    if (mail.messages?.length) {
+      try {
+        await noticeTripsInMail(mail.messages, env);
+      } catch (e) {
+        console.warn('[trips] daily mail', e?.message || e);
+      }
+    }
 
     if (!mail.ok && !mail.messages?.length) {
       const prev = await loadGmailWeeklySummary(env);

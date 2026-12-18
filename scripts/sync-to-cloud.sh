@@ -10,8 +10,9 @@
 #   SYNC_ENV=1           # push local .env to the server
 #   COMPOSE_FILE=docker-compose.cloud.yml
 #
-# Keep Notes (`data/keep-notes/`) and Takeout staging (`data/keep-import/`) are
-# intentionally NOT synced — LAN and cloud each keep their own notes.
+# Keep Notes live only on the server. LAN reads that folder over SSH
+# (KEEP_NOTES_SSH_HOST). Do not rsync data/keep-notes/ — a laptop copy must
+# not overwrite the site. Takeout staging (`data/keep-import/`) stays local.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,6 +25,7 @@ SYNC_ENV="${SYNC_ENV:-0}"
 # Relative to data/ transfer root.
 RSYNC_DATA_EXCLUDES=(
   --exclude keep-notes/
+  --exclude keep-notes.retired-local/
   --exclude keep-import/
 )
 
