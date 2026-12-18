@@ -687,8 +687,9 @@ export function mountKeepNotes(root) {
   }
 
   function syncCardDraggables() {
-    root.querySelectorAll('.keep-notes__card-drag').forEach((handle) => {
-      handle.draggable = !selectMode && !viewingArchived();
+    const on = !selectMode && !viewingArchived();
+    root.querySelectorAll('.keep-notes__card').forEach((card) => {
+      card.draggable = on;
     });
   }
 
@@ -1061,24 +1062,15 @@ export function mountKeepNotes(root) {
     mediaEl.className = 'keep-notes__card-media';
     mediaEl.hidden = true;
 
-    const dragHandle = document.createElement('span');
-    dragHandle.className = 'keep-notes__card-drag';
-    dragHandle.draggable = true;
-    dragHandle.title = 'Drag to reorder';
-    dragHandle.setAttribute('aria-label', 'Drag to reorder');
-    const grip = document.createElement('span');
-    grip.className = 'keep-notes__card-grip';
-    grip.setAttribute('aria-hidden', 'true');
-    dragHandle.append(grip);
+    card.draggable = true;
+    card.append(checkEl, pinBtn, moreBtn, delBtn, titleEl, bodyEl, mediaEl, catEl);
 
-    card.append(checkEl, dragHandle, pinBtn, moreBtn, delBtn, titleEl, bodyEl, mediaEl, catEl);
-
-    dragHandle.addEventListener('dragstart', (e) => {
-      if (selectMode || viewingArchived()) {
+    card.addEventListener('dragstart', (e) => {
+      const fromControl = e.target instanceof Element && e.target.closest('button, input, a, audio, video');
+      if (selectMode || viewingArchived() || fromControl) {
         e.preventDefault();
         return;
       }
-      e.stopPropagation();
       noteDragActive = true;
       if (cardClickTimer) {
         clearTimeout(cardClickTimer);
@@ -1088,14 +1080,11 @@ export function mountKeepNotes(root) {
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', card.dataset.id || '');
     });
-    dragHandle.addEventListener('dragend', (e) => {
-      e.stopPropagation();
+    card.addEventListener('dragend', () => {
       noteDragActive = false;
       card.classList.remove('keep-notes__card--dragging');
       if (!selectMode) void persistNoteOrder();
     });
-    dragHandle.addEventListener('mousedown', (e) => e.stopPropagation());
-    dragHandle.addEventListener('click', (e) => e.stopPropagation());
 
     pinBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1122,7 +1111,8 @@ export function mountKeepNotes(root) {
         clearTimeout(cardClickTimer);
         cardClickTimer = null;
       }
-      enterSelectMode(card.dataset.id);
+      if (selectMode) return;
+      openEditor(card.dataset.id);
     });
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {

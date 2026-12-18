@@ -82,6 +82,57 @@ export function extractSignalInbound(payload) {
  * Skip chatter that is not a flyer, a link, or date-shaped.
  * @param {{ text?: string, attachments?: Array<{ contentType?: string, width?: number, height?: number }> }} inbound
  */
+/**
+ * A weekday header line ("Wed", "Thursday 16th") starts another event in one post.
+ * @param {string} line
+ */
+function signalDayHeader(line) {
+  const trimmed = String(line || '').trim();
+  if (!trimmed || trimmed.length > 42) return false;
+  return /^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:\s*[:.\-–].*)?$/i.test(trimmed);
+}
+
+/**
+ * Split a Cool Happenings style post into one blob per weekday.
+ * A single event that merely mentions a day stays one blob.
+ * @param {string} text
+ * @returns {string[]}
+ */
+export function splitSignalDayBlocks(text) {
+  const raw = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (!raw) return [];
+  /** @type {string[][]} */
+  const groups = [];
+  /** @type {string[]} */
+  let current = [];
+  let headers = 0;
+  for (const line of raw.split('\n')) {
+    if (signalDayHeader(line) && current.some((row) => row.trim())) {
+      groups.push(current);
+      current = [line];
+      headers += 1;
+    } else {
+      if (signalDayHeader(line)) headers += 1;
+      current.push(line);
+    }
+  }
+  if (current.length) groups.push(current);
+  if (headers < 2) return [raw];
+  return groups
+    .map((rows) => rows.join('\n').trim())
+    .filter((block) => block.length > 8);
+}
+
+/**
+ * A Fuckup Nights newsletter with no show time is not an event.
+ * @param {string} text
+ */
+export function signalLooksLikeNewsletter(text) {
+  const body = String(text || '');
+  if (!/fuckup nights/i.test(body)) return false;
+  return !/\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*(?:am|pm)\b|\b(?:doors|rsvp|tickets)\b/i.test(body);
+}
+
 export function signalMessageWorthParsing(inbound) {
   const text = String(inbound?.text || '').trim();
   const images = (inbound?.attachments || []).filter((item) => {

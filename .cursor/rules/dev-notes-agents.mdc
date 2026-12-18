@@ -1,19 +1,19 @@
 ---
-description: Resolve Dashbird dev requests — spin up one agent per open item
+description: Pull, fix, ship, and delete Dashbird dev tickets from the public site
 alwaysApply: true
 ---
 
-# Dashbird dev requests → agents
+# Dev tickets (phone and website)
 
-When the user asks to spin up agents for each task, resolve dev requests, or work through structured change requests from desktop/mobile:
+**"Pull tickets"** means the public site, including when Jay says it from this computer. He files tickets from the phone and the website when he is away from Cursor. Those popups write one database on jayhasty.com. Do not pull `http://127.0.0.1:8788` or the laptop `data/dev-requests/` inbox. An empty local inbox does not mean there is no work.
 
-1. Read `data/dev-requests/inbox.md` (also `GET /api/dev-requests`). If missing or empty, say so and stop.
-2. Treat each unchecked markdown task (`- [ ] …`) as one unit of work, grouped by priority (`## High`, `## Med`, etc.).
-3. For each item, open its folder under `data/dev-requests/<folder>/` — read `request.json` and any screenshot PNG/JPG in that folder.
-4. Launch one Task subagent **per open request** (parallel when independent). Each agent gets title, body, area, platform, priority, and screenshot paths.
-5. After a request is done, mark it via `PATCH /api/dev-requests/:id` with `{ "status": "done" }` (regenerates `inbox.md`). Do not delete folders until the user asks to clear resolved items.
-6. Summarize what each agent did; call out any requests that failed or need Jay.
+**View tickets** loads `GET /api/dev-requests?status=open` and must keep doing that. It shows only tickets that are still open. A ticket that was addressed is deleted, not kept as `done`. A code deploy does not copy `data/`, so deleting tickets on the laptop does not change the phone.
 
-**Vikunja** (`/api/vikunja`) is for personal todos and task-location meta — not for dev/feature change requests. Use the dev-requests queue for agent-facing UX work.
+## When Jay asks to pull, work, or clear tickets
 
-Legacy `data/dev-notes.md` (old sticky Export flow) is deprecated; new requests go through the DEV REQUEST panel (desktop) or Dev FAB (mobile).
+1. **Pull** open rows from the cloud DB. Host is `CLOUD_HOST` in `.env`, otherwise `CLOUD_HOST` in `~/.config/backup/server.env`. SSH to that host, `cd /opt/dashbird`, and run `node:sqlite` **inside** `docker compose -f docker-compose.cloud.yml exec -T dashboard`. Read `/app/data/dev-requests.db` where `status = 'open'`, plus each folder's `request.json` and screenshots. Do not open that DB from the host while the container holds it.
+2. **Fix** each open ticket in this repo. One ticket is one unit of work. Vikunja (`/api/vikunja`) is personal todos, not this queue.
+3. **Ship** the code: commit, push `now-desktop`, and fast-forward `main`. The Deploy cloud action must succeed. Phone and website both run that deploy.
+4. **Delete** only the tickets this ship addressed. On the cloud, inside the dashboard container, delete the `dev_requests` row and `rm` `/app/data/dev-requests/<folder>/`, then call `syncDevRequestsInbox()`. Leave every ticket that is still open. Do not only set `status` to `done`.
+
+After that, View tickets on the phone and the website lists what is still open and nothing that was already addressed.

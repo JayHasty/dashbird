@@ -95,7 +95,12 @@ function refreshTz(env = process.env) {
  */
 export async function runBigEventsDailyRefresh(env = process.env) {
   const criteria = await loadEventsFinderCriteria();
-  const names = normalizeConferenceWatchlist(criteria.conferenceWatchlist);
+  const names = normalizeConferenceWatchlist([
+    ...(Array.isArray(criteria.conferenceWatchlist) ? criteria.conferenceWatchlist : []),
+    'Code with Claude 2027',
+    'Anthropic The Briefing',
+    'Claude meetup San Francisco',
+  ]);
   const store = await loadConferenceWatchlistStore(env);
   const now = new Date();
   let ok = 0;

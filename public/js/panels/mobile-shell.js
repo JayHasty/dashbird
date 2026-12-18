@@ -8,7 +8,7 @@ import {
 
 const MOBILE_TAB_KEY = 'dashbirdMobileTab';
 /** Bump when any mobile panel module changes (cache-bust dynamic imports). */
-const MOBILE_PANELS_V = 'review-star-visible-20261217';
+const MOBILE_PANELS_V = 'library-tab-20261217';
 function phoneDeviceBindUrl() {
   let did = '';
   try { did = String(localStorage.getItem('dashbird_did') || '').trim(); } catch { /* ignore */ }
@@ -59,13 +59,15 @@ function loadTab() {
       }
       return 'network';
     }
+    if (t === 'more') return 'library';
     if (
       t === 'notes' ||
       t === 'network' ||
       t === 'events' ||
       t === 'tasks' ||
       t === 'gmail' ||
-      t === 'now'
+      t === 'now' ||
+      t === 'library'
     ) {
       return t;
     }
@@ -95,8 +97,8 @@ function canonicalTab(next) {
 }
 
 /**
- * Lean mobile shell: Now | Notes | Tasks | Mail | Events | Contacts.
- * Groups and the tool library live inside Contacts.
+ * Lean mobile shell: Now | Notes | Tasks | Mail | Events | Contacts | Library.
+ * Groups live inside Contacts.
  * @param {{
  *   tabsRoot?: HTMLElement | null,
  *   notesRoot?: HTMLElement | null,
@@ -119,6 +121,7 @@ export function mountMobileShell(mounts = {}) {
   const tasksRoot = mounts.tasksRoot || document.getElementById('mount-mobile-tasks');
   const gmailRoot = mounts.gmailRoot || document.getElementById('mount-mobile-gmail');
   const nowRoot = mounts.nowRoot || document.getElementById('mount-mobile-now');
+  const libraryRoot = mounts.libraryRoot || document.getElementById('mount-mobile-library');
   if (
     !tabsRoot ||
     !notesRoot ||
@@ -126,7 +129,8 @@ export function mountMobileShell(mounts = {}) {
     !eventsRoot ||
     !tasksRoot ||
     !gmailRoot ||
-    !nowRoot
+    !nowRoot ||
+    !libraryRoot
   ) {
     return;
   }
@@ -141,6 +145,7 @@ export function mountMobileShell(mounts = {}) {
   let tasksMounted = false;
   let gmailMounted = false;
   let nowMounted = false;
+  let libraryMounted = false;
 
   const notesBtn = document.createElement('button');
   notesBtn.type = 'button';
@@ -167,6 +172,11 @@ export function mountMobileShell(mounts = {}) {
   networkBtn.className = 'mobile-shell__tab mobile-shell__tab--contacts';
   networkBtn.textContent = 'Contacts';
 
+  const libraryBtn = document.createElement('button');
+  libraryBtn.type = 'button';
+  libraryBtn.className = 'mobile-shell__tab mobile-shell__tab--library';
+  libraryBtn.textContent = 'Library';
+
   if (groupsRoot) groupsRoot.hidden = true;
 
   const nowBtn = document.createElement('button');
@@ -174,7 +184,7 @@ export function mountMobileShell(mounts = {}) {
   nowBtn.className = 'mobile-shell__tab mobile-shell__tab--now';
   nowBtn.textContent = 'Now';
 
-  tabsRoot.append(nowBtn, notesBtn, tasksBtn, gmailBtn, eventsBtn, networkBtn);
+  tabsRoot.append(nowBtn, notesBtn, tasksBtn, gmailBtn, eventsBtn, networkBtn, libraryBtn);
 
   function syncTabs() {
     notesBtn.classList.toggle('mobile-shell__tab--active', tab === 'notes');
@@ -183,18 +193,21 @@ export function mountMobileShell(mounts = {}) {
     eventsBtn.classList.toggle('mobile-shell__tab--active', tab === 'events');
     networkBtn.classList.toggle('mobile-shell__tab--active', tab === 'network');
     nowBtn.classList.toggle('mobile-shell__tab--active', tab === 'now');
+    libraryBtn.classList.toggle('mobile-shell__tab--active', tab === 'library');
     notesBtn.setAttribute('aria-pressed', tab === 'notes' ? 'true' : 'false');
     tasksBtn.setAttribute('aria-pressed', tab === 'tasks' ? 'true' : 'false');
     gmailBtn.setAttribute('aria-pressed', tab === 'gmail' ? 'true' : 'false');
     eventsBtn.setAttribute('aria-pressed', tab === 'events' ? 'true' : 'false');
     networkBtn.setAttribute('aria-pressed', tab === 'network' ? 'true' : 'false');
     nowBtn.setAttribute('aria-pressed', tab === 'now' ? 'true' : 'false');
+    libraryBtn.setAttribute('aria-pressed', tab === 'library' ? 'true' : 'false');
     notesRoot.hidden = tab !== 'notes';
     tasksRoot.hidden = tab !== 'tasks';
     gmailRoot.hidden = tab !== 'gmail';
     eventsRoot.hidden = tab !== 'events';
     networkRoot.hidden = tab !== 'network';
     nowRoot.hidden = tab !== 'now';
+    libraryRoot.hidden = tab !== 'library';
   }
 
   /**
@@ -318,6 +331,53 @@ export function mountMobileShell(mounts = {}) {
     }
   }
 
+  async function ensureLibrary() {
+    if (libraryMounted) return;
+    libraryMounted = true;
+    libraryRoot.replaceChildren();
+    const switcher = document.createElement('div');
+    switcher.className = 'mobile-shell__library-switch';
+    const videosBtn = document.createElement('button');
+    videosBtn.type = 'button';
+    videosBtn.className = 'mobile-shell__library-switch-btn mobile-shell__library-switch-btn--on';
+    videosBtn.textContent = 'Videos';
+    const toolsBtn = document.createElement('button');
+    toolsBtn.type = 'button';
+    toolsBtn.className = 'mobile-shell__library-switch-btn';
+    toolsBtn.textContent = 'Tools';
+    switcher.append(videosBtn, toolsBtn);
+    const videosPane = document.createElement('iframe');
+    videosPane.className = 'mobile-shell__library-frame';
+    videosPane.title = 'Video library';
+    videosPane.src = '/library/';
+    const toolsPane = document.createElement('div');
+    toolsPane.className = 'mobile-shell__library-tools';
+    toolsPane.hidden = true;
+    libraryRoot.append(switcher, videosPane, toolsPane);
+    let toolsReady = false;
+    videosBtn.addEventListener('click', () => {
+      videosPane.hidden = false;
+      toolsPane.hidden = true;
+      videosBtn.classList.add('mobile-shell__library-switch-btn--on');
+      toolsBtn.classList.remove('mobile-shell__library-switch-btn--on');
+    });
+    toolsBtn.addEventListener('click', async () => {
+      videosPane.hidden = true;
+      toolsPane.hidden = false;
+      toolsBtn.classList.add('mobile-shell__library-switch-btn--on');
+      videosBtn.classList.remove('mobile-shell__library-switch-btn--on');
+      if (toolsReady) return;
+      toolsReady = true;
+      try {
+        const { mountToolLibrary } = await import(`./tool-library.js?v=${MOBILE_PANELS_V}`);
+        mountToolLibrary(toolsPane);
+      } catch (e) {
+        toolsReady = false;
+        toolsPane.textContent = `Tools failed: ${e?.message || e}`;
+      }
+    });
+  }
+
   async function ensureGmail() {
     if (gmailMounted) return;
     gmailMounted = true;
@@ -354,6 +414,7 @@ export function mountMobileShell(mounts = {}) {
       document.dispatchEvent(new CustomEvent('dashbird:mobile-nav', { detail: { tab: 'tasks', pane: 'list' } }));
     } else if (tab === 'gmail') await ensureGmail();
     else if (tab === 'now') await ensureNow();
+    else if (tab === 'library') await ensureLibrary();
     else await ensureEvents();
   }
 
@@ -394,12 +455,13 @@ export function mountMobileShell(mounts = {}) {
   gmailBtn.addEventListener('click', () => onTabClick('gmail'));
   eventsBtn.addEventListener('click', () => onTabClick('events'));
   networkBtn.addEventListener('click', () => onTabClick('network'));
+  libraryBtn.addEventListener('click', () => onTabClick('library'));
 
   document.addEventListener('dashbird:mobile-goto', (e) => {
     const d = e.detail;
     if (!d?.tab) return;
     const tabName = canonicalTab(d.tab);
-    /** @type {'contacts' | 'groups' | 'more' | undefined} */
+    /** @type {'contacts' | 'groups' | undefined} */
     let section = d.section;
     if (d.tab === 'groups') section = section || 'groups';
     if (tabName === 'network' && !section) {

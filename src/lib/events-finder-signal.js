@@ -12,8 +12,12 @@ import {
   signalGroupAllowed,
   signalGroupKey,
   signalGroupTitle,
+  signalLooksLikeNewsletter,
   signalMessageWorthParsing,
+  splitSignalDayBlocks,
 } from './events-finder-signal-message.js';
+import { extractHttpUrls } from './events-finder-event-url.js';
+import { assertPublicHttpUrl } from './public-http-url.js';
 import { upsertEventsFinderEvents } from './events-finder-store.js';
 
 export {
@@ -258,60 +262,98 @@ function savePublicImage(buffer, filename) {
 }
 
 /**
- * @param {ReturnType<typeof extractSignalInbound>} inbound
- * @param {NodeJS.ProcessEnv} [env]
+ * @param {string} url
  */
+async function linkedPageText(url) {
+  try {
+    const safe = await assertPublicHttpUrl(url);
+    const r = await fetch(safe, {
+      signal: AbortSignal.timeout(12_000),
+      headers: { 'user-agent': 'Dashbird' },
+      redirect: 'follow',
+    });
+    if (!r.ok) return '';
+    const html = await r.text();
+    return html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 3500);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * @param {string} text
+ */
+async function textWithLinkedPage(text) {
+  const blob = String(text || '').trim();
+  const url = extractHttpUrls(blob)[0];
+  if (!url) return blob;
+  const page = await linkedPageText(url);
+  return page ? `${blob}\n\nLinked page:\n${page}` : blob;
+}
+
 export async function ingestSignalInbound(inbound, env = process.env) {
   if (!inbound) return { ok: false, error: 'empty' };
   if (!signalMessageWorthParsing(inbound)) return { ok: false, error: 'not_eventish' };
+  if (signalLooksLikeNewsletter(inbound.text)) return { ok: false, error: 'not_an_event' };
   const allowed = loadSignalGroupIds(env);
   if (!signalGroupAllowed(inbound.groupId, allowed)) return { ok: false, error: 'group_not_selected' };
 
   const images = inbound.attachments.filter((item) => String(item.contentType || '').startsWith('image/'));
   let imageUrl = null;
-  /** @type {{ ok: boolean, error?: string | null, event?: Record<string, unknown> | null }} */
-  let parsed = { ok: false, error: 'unparsed', event: null };
+  /** @type {Record<string, unknown>[]} */
+  const events = [];
+  const blocks = splitSignalDayBlocks(inbound.text);
+  const many = blocks.length > 1;
 
-  if (images.length) {
+  if (!many && images.length) {
     const file = await downloadAttachment(images[0].id, env);
     if (file) {
       const ext = file.mimeType.includes('png') ? 'png' : 'jpg';
       imageUrl = savePublicImage(file.buffer, `${inbound.timestamp}.${ext}`);
-      parsed = await parseInviteImage(
+      const caption = await textWithLinkedPage(inbound.text);
+      const parsed = await parseInviteImage(
         {
           mimeType: file.mimeType,
           base64: file.buffer.toString('base64'),
-          caption: inbound.text,
+          caption,
         },
         env,
         { defaultImageUrl: imageUrl },
       );
+      if (parsed.ok && parsed.event) events.push(parsed.event);
     }
   }
 
-  if ((!parsed.ok || !parsed.event) && inbound.text) {
-    parsed = await parseInviteText(inbound.text, env, { defaultImageUrl: imageUrl });
+  const pieces = many ? blocks : (events.length ? [] : [inbound.text]);
+  for (const piece of pieces) {
+    const blob = await textWithLinkedPage(piece);
+    const parsed = await parseInviteText(blob, env, { defaultImageUrl: imageUrl });
+    if (parsed.ok && parsed.event) events.push(parsed.event);
   }
 
-  if (!parsed.ok || !parsed.event) {
-    return { ok: false, error: parsed.error || 'not_an_event' };
-  }
+  if (!events.length) return { ok: false, error: 'not_an_event' };
 
-  const event = {
-    ...parsed.event,
-    id: `signal:${signalGroupKey(inbound.groupId)}:${inbound.timestamp}`,
+  const rows = events.map((event, index) => ({
+    ...event,
+    id: `signal:${signalGroupKey(inbound.groupId)}:${inbound.timestamp}${events.length > 1 ? `:${index}` : ''}`,
     source: 'signal',
-    imageUrl: imageUrl || parsed.event.imageUrl || null,
+    imageUrl: imageUrl || event.imageUrl || null,
     raw: {
       via: 'signal',
       groupId: inbound.groupId,
       sender: inbound.sender || null,
       timestamp: inbound.timestamp,
     },
-  };
-  const upsert = upsertEventsFinderEvents([event], env);
-  console.log(`[signal] saved ${String(event.title).slice(0, 80)}`);
-  return { ok: true, event, upserted: upsert?.upserted ?? 0 };
+  }));
+  const upsert = upsertEventsFinderEvents(rows, env);
+  console.log(`[signal] saved ${rows.length} (${String(rows[0].title).slice(0, 60)})`);
+  return { ok: true, event: rows[0], events: rows, upserted: upsert?.upserted ?? 0 };
 }
 
 /**

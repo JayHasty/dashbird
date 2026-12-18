@@ -427,17 +427,13 @@ export function mountNetworkContactsMobile(root) {
   groupsSection.className = 'mobile-network__section';
   groupsSection.hidden = true;
 
-  const moreSection = document.createElement('div');
-  moreSection.className = 'mobile-network__section mobile-network__section--more';
-  moreSection.hidden = true;
-
   const subtabs = document.createElement('div');
   subtabs.className = 'mobile-network__subtabs';
   subtabs.setAttribute('role', 'tablist');
   subtabs.setAttribute('aria-label', 'Contacts sections');
 
   /**
-   * @param {'contacts' | 'groups' | 'more'} id
+   * @param {'contacts' | 'groups'} id
    * @param {string} label
    */
   function makeSubtab(id, label) {
@@ -453,18 +449,16 @@ export function mountNetworkContactsMobile(root) {
 
   const contactsSubtab = makeSubtab('contacts', 'Contacts');
   const groupsSubtab = makeSubtab('groups', 'Groups');
-  const moreSubtab = makeSubtab('more', 'More');
-  subtabs.append(contactsSubtab, groupsSubtab, moreSubtab);
-  root.append(subtabs, contactsSection, groupsSection, moreSection);
+  subtabs.append(contactsSubtab, groupsSubtab);
+  root.append(subtabs, contactsSection, groupsSection);
 
   const SECTION_KEY = 'dashbirdMobileNetworkSection';
-  /** @type {'contacts' | 'groups' | 'more'} */
+  /** @type {'contacts' | 'groups'} */
   let section = 'contacts';
   let groupsPaneMounted = false;
-  let libraryMounted = false;
 
   /**
-   * @param {'contacts' | 'groups' | 'more'} next
+   * @param {'contacts' | 'groups'} next
    */
   function persistSection(next) {
     try {
@@ -493,47 +487,23 @@ export function mountNetworkContactsMobile(root) {
     }
   }
 
-  async function ensureLibraryPane() {
-    if (libraryMounted) return;
-    libraryMounted = true;
-    const statusEl = document.createElement('p');
-    statusEl.className = 'mobile-network__status';
-    statusEl.textContent = 'Loading library…';
-    moreSection.replaceChildren(statusEl);
-    try {
-      const { mountToolLibrary } = await import('./tool-library.js?v=contacts-subtabs-20261215a');
-      const mount = document.createElement('div');
-      mount.className = 'mobile-network__library';
-      moreSection.replaceChildren(mount);
-      mountToolLibrary(mount);
-    } catch (e) {
-      libraryMounted = false;
-      statusEl.textContent = `Library failed: ${e?.message || e}`;
-      moreSection.replaceChildren(statusEl);
-    }
-  }
-
   /**
-   * @param {'contacts' | 'groups' | 'more'} next
+   * @param {'contacts' | 'groups'} next
    */
   async function showSection(next) {
-    section = next;
-    persistSection(next);
-    contactsSubtab.classList.toggle('mobile-network__subtab--active', next === 'contacts');
-    groupsSubtab.classList.toggle('mobile-network__subtab--active', next === 'groups');
-    moreSubtab.classList.toggle('mobile-network__subtab--active', next === 'more');
-    contactsSubtab.setAttribute('aria-selected', next === 'contacts' ? 'true' : 'false');
-    groupsSubtab.setAttribute('aria-selected', next === 'groups' ? 'true' : 'false');
-    moreSubtab.setAttribute('aria-selected', next === 'more' ? 'true' : 'false');
-    contactsSection.hidden = next !== 'contacts';
-    groupsSection.hidden = next !== 'groups';
-    moreSection.hidden = next !== 'more';
-    if (next === 'groups') await ensureGroupsPane();
-    if (next === 'more') await ensureLibraryPane();
+    section = next === 'groups' ? 'groups' : 'contacts';
+    persistSection(section);
+    contactsSubtab.classList.toggle('mobile-network__subtab--active', section === 'contacts');
+    groupsSubtab.classList.toggle('mobile-network__subtab--active', section === 'groups');
+    contactsSubtab.setAttribute('aria-selected', section === 'contacts' ? 'true' : 'false');
+    groupsSubtab.setAttribute('aria-selected', section === 'groups' ? 'true' : 'false');
+    contactsSection.hidden = section !== 'contacts';
+    groupsSection.hidden = section !== 'groups';
+    if (section === 'groups') await ensureGroupsPane();
   }
 
   /**
-   * @param {'contacts' | 'groups' | 'more'} next
+   * @param {'contacts' | 'groups'} next
    */
   function onSubtab(next) {
     if (isMobileNavApplying()) return;
@@ -553,19 +523,19 @@ export function mountNetworkContactsMobile(root) {
 
   /**
    * @param {any} s
-   * @returns {'contacts' | 'groups' | 'more' | null}
+   * @returns {'contacts' | 'groups' | null}
    */
   function sectionFromNav(s) {
     if (!s) return null;
     if (s.tab === 'groups') return 'groups';
     if (s.tab !== 'network') return null;
-    if (s.section === 'groups' || s.section === 'more' || s.section === 'contacts') return s.section;
+    if (s.section === 'groups' || s.section === 'contacts') return s.section;
     if (s.pane === 'group') return 'groups';
     return 'contacts';
   }
 
   /**
-   * @returns {'contacts' | 'groups' | 'more'}
+   * @returns {'contacts' | 'groups'}
    */
   function initialSection() {
     const s = history.state;
@@ -575,7 +545,7 @@ export function mountNetworkContactsMobile(root) {
       const savedTab = localStorage.getItem('dashbirdMobileTab');
       if (savedTab === 'groups') return 'groups';
       const saved = localStorage.getItem(SECTION_KEY);
-      if (saved === 'groups' || saved === 'more' || saved === 'contacts') return saved;
+      if (saved === 'groups') return 'groups';
     } catch {
       /* ignore */
     }

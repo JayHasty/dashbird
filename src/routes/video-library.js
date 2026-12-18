@@ -248,7 +248,7 @@ function sendShareToast(res, copy) {
   ${leave}
   <style>
     body { margin: 0; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
-      background: #0a1018; color: #f2f6ff; font: 17px/1.45 system-ui, sans-serif; padding: 1.5rem; }
+      background: #0a1018; color: #c5d0dc; font: 17px/1.45 system-ui, sans-serif; padding: 1.5rem; }
     h1 { margin: 0; font-size: 1.2rem; font-weight: 650; }
     p { margin: 0.4rem 0 0; color: rgba(230, 238, 255, 0.75); }
   </style>

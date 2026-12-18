@@ -594,6 +594,9 @@ export function dedupeEventsByNameAndDate(events, opts = {}) {
     if (!name || !date) return null;
     return `${name}|${date}`;
   });
+  const nestedDay = collapseNestedSameDayTitles(sameDay.events, mergePreferred, timeZone);
+  sameDay.events = nestedDay.events;
+  sameDay.removed += nestedDay.removed;
 
   // Same event page, even when one copy is undated or the title gained a source suffix.
   // Distinct titles on a shared URL (a class day, a city on a tour page) stay apart,
@@ -629,6 +632,55 @@ export function dedupeEventsByNameAndDate(events, opts = {}) {
  * @param {string} timeZone
  * @returns {{ events: object[], removed: number }}
  */
+/**
+ * Same local day, and one title contains the other ("Crazy Funny Asians"
+ * and "Crazy Funny Asians comedy"). Short names stay apart.
+ * @param {object[]} events
+ * @param {(prev: object, event: object) => object} mergePreferred
+ * @param {string} timeZone
+ * @returns {{ events: object[], removed: number }}
+ */
+function collapseNestedSameDayTitles(events, mergePreferred, timeZone) {
+  /** @type {Map<string, object[]>} */
+  const byDate = new Map();
+  /** @type {object[]} */
+  const passthrough = [];
+  for (const event of events) {
+    const name = eventListingTitleKey(/** @type {{ title?: unknown }} */ (event)?.title);
+    const date = eventLocalDateKey(/** @type {{ start?: unknown }} */ (event)?.start, timeZone);
+    if (!name || name.length < 12 || !date) {
+      passthrough.push(event);
+      continue;
+    }
+    const bucket = byDate.get(date) || [];
+    bucket.push(event);
+    byDate.set(date, bucket);
+  }
+  let removed = 0;
+  /** @type {object[]} */
+  const kept = [];
+  for (const bucket of byDate.values()) {
+    /** @type {object[]} */
+    const winners = [];
+    for (const event of bucket) {
+      const name = eventListingTitleKey(/** @type {{ title?: unknown }} */ (event).title);
+      const hit = winners.find((prev) => {
+        const other = eventListingTitleKey(/** @type {{ title?: unknown }} */ (prev).title);
+        return other !== name && (other.includes(name) || name.includes(other));
+      });
+      if (!hit) {
+        winners.push(event);
+        continue;
+      }
+      const index = winners.indexOf(hit);
+      winners[index] = mergePreferred(hit, event);
+      removed += 1;
+    }
+    kept.push(...winners);
+  }
+  return { events: [...kept, ...passthrough], removed };
+}
+
 function collapseSameTimeAndPlace(events, mergePreferred, timeZone) {
   /** @type {object[]} */
   const passthrough = [];

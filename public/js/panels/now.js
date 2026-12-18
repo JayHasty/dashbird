@@ -38,6 +38,16 @@ export function mountNow(root, opts = {}) {
   orderBtn.className = 'now-btn now-btn--tiny now-btn--quiet';
   orderBtn.textContent = 'How the order works';
   tools.append(incomeBtn, orderBtn);
+  if (deviceMode === 'phone') {
+    const tasksJump = document.createElement('button');
+    tasksJump.type = 'button';
+    tasksJump.className = 'now-btn now-btn--tiny';
+    tasksJump.textContent = 'Tasks';
+    tasksJump.addEventListener('click', () => {
+      document.dispatchEvent(new CustomEvent('dashbird:mobile-goto', { detail: { tab: 'tasks' } }));
+    });
+    tools.prepend(tasksJump);
+  }
   const amboBtn = document.createElement('button');
   amboBtn.type = 'button';
   amboBtn.className = 'now-btn now-btn--tiny now-btn--quiet';
