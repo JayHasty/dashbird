@@ -550,14 +550,6 @@ export function mountEventsFinderMobile(root) {
   viewBtn.setAttribute('aria-label', 'Open events map');
   viewBtn.title = 'Open events on a map';
 
-  const jobsBtn = document.createElement('button');
-  jobsBtn.type = 'button';
-  jobsBtn.className = 'mobile-events__view-toggle';
-  jobsBtn.textContent = 'Jobs';
-  jobsBtn.setAttribute('aria-pressed', 'false');
-  jobsBtn.setAttribute('aria-label', 'Open job watch');
-  jobsBtn.title = 'Open job watch';
-
   const addBtn = document.createElement('button');
   addBtn.type = 'button';
   addBtn.className = 'mobile-events__view-toggle mobile-events__add';
@@ -568,7 +560,7 @@ export function mountEventsFinderMobile(root) {
     openManualEventAdd({ onSaved: () => loadEvents() });
   });
 
-  toolbar.append(filterToggle, addBtn, viewBtn, jobsBtn);
+  toolbar.append(filterToggle, addBtn, viewBtn);
 
   const filterPanel = document.createElement('div');
   filterPanel.className = 'mobile-events__filters';
@@ -3094,9 +3086,6 @@ export function mountEventsFinderMobile(root) {
     }
     jobsBackdrop.remove();
     jobsBackdrop = null;
-    jobsBtn.classList.remove('mobile-events__view-toggle--on');
-    jobsBtn.setAttribute('aria-pressed', 'false');
-    jobsBtn.setAttribute('aria-label', 'Open job watch');
     if (!opts.skipHistory && !isMobileNavApplying() && history.state?.overlay === 'jobs') mobileNavBack();
   }
 
@@ -3135,9 +3124,6 @@ export function mountEventsFinderMobile(root) {
     document.body.append(backdrop);
 
     jobsBackdrop = backdrop;
-    jobsBtn.classList.add('mobile-events__view-toggle--on');
-    jobsBtn.setAttribute('aria-pressed', 'true');
-    jobsBtn.setAttribute('aria-label', 'Close job watch');
 
     closeBtn.addEventListener('click', () => closeJobsWindow());
     backdrop.addEventListener('click', (e) => {
@@ -3774,11 +3760,6 @@ export function mountEventsFinderMobile(root) {
       if (jobsBackdrop) closeJobsWindow({ skipHistory: true });
       openMapWindow();
     }
-  });
-
-  jobsBtn.addEventListener('click', () => {
-    if (jobsBackdrop) closeJobsWindow();
-    else void openJobsWindow();
   });
 
   zipInput.addEventListener('change', () => scheduleFilterAutosave({ reload: true }));

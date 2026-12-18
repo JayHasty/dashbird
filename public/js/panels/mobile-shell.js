@@ -8,7 +8,7 @@ import {
 
 const MOBILE_TAB_KEY = 'dashbirdMobileTab';
 /** Bump when any mobile panel module changes (cache-bust dynamic imports). */
-const MOBILE_PANELS_V = 'library-tab-20261217';
+const MOBILE_PANELS_V = 'events-no-jobs-20261217';
 function phoneDeviceBindUrl() {
   let did = '';
   try { did = String(localStorage.getItem('dashbird_did') || '').trim(); } catch { /* ignore */ }
@@ -97,8 +97,8 @@ function canonicalTab(next) {
 }
 
 /**
- * Lean mobile shell: Now | Notes | Tasks | Mail | Events | Contacts | Library.
- * Groups live inside Contacts.
+ * Lean mobile shell: Now | Notes | Mail | Events | Contacts | Library.
+ * Tasks opens from the button row under Now. Groups live inside Contacts.
  * @param {{
  *   tabsRoot?: HTMLElement | null,
  *   notesRoot?: HTMLElement | null,
@@ -152,11 +152,6 @@ export function mountMobileShell(mounts = {}) {
   notesBtn.className = 'mobile-shell__tab mobile-shell__tab--notes';
   notesBtn.textContent = 'Notes';
 
-  const tasksBtn = document.createElement('button');
-  tasksBtn.type = 'button';
-  tasksBtn.className = 'mobile-shell__tab mobile-shell__tab--tasks';
-  tasksBtn.textContent = 'Tasks';
-
   const gmailBtn = document.createElement('button');
   gmailBtn.type = 'button';
   gmailBtn.className = 'mobile-shell__tab mobile-shell__tab--mail';
@@ -184,18 +179,16 @@ export function mountMobileShell(mounts = {}) {
   nowBtn.className = 'mobile-shell__tab mobile-shell__tab--now';
   nowBtn.textContent = 'Now';
 
-  tabsRoot.append(nowBtn, notesBtn, tasksBtn, gmailBtn, eventsBtn, networkBtn, libraryBtn);
+  tabsRoot.append(nowBtn, notesBtn, gmailBtn, eventsBtn, networkBtn, libraryBtn);
 
   function syncTabs() {
     notesBtn.classList.toggle('mobile-shell__tab--active', tab === 'notes');
-    tasksBtn.classList.toggle('mobile-shell__tab--active', tab === 'tasks');
     gmailBtn.classList.toggle('mobile-shell__tab--active', tab === 'gmail');
     eventsBtn.classList.toggle('mobile-shell__tab--active', tab === 'events');
     networkBtn.classList.toggle('mobile-shell__tab--active', tab === 'network');
     nowBtn.classList.toggle('mobile-shell__tab--active', tab === 'now');
     libraryBtn.classList.toggle('mobile-shell__tab--active', tab === 'library');
     notesBtn.setAttribute('aria-pressed', tab === 'notes' ? 'true' : 'false');
-    tasksBtn.setAttribute('aria-pressed', tab === 'tasks' ? 'true' : 'false');
     gmailBtn.setAttribute('aria-pressed', tab === 'gmail' ? 'true' : 'false');
     eventsBtn.setAttribute('aria-pressed', tab === 'events' ? 'true' : 'false');
     networkBtn.setAttribute('aria-pressed', tab === 'network' ? 'true' : 'false');
@@ -451,7 +444,6 @@ export function mountMobileShell(mounts = {}) {
 
   notesBtn.addEventListener('click', () => onTabClick('notes'));
   nowBtn.addEventListener('click', () => onTabClick('now'));
-  tasksBtn.addEventListener('click', () => onTabClick('tasks'));
   gmailBtn.addEventListener('click', () => onTabClick('gmail'));
   eventsBtn.addEventListener('click', () => onTabClick('events'));
   networkBtn.addEventListener('click', () => onTabClick('network'));

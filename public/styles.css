@@ -7878,9 +7878,9 @@ html.dashbird-view-mobile .page-view--mobile:not([hidden]) {
 
 .mobile-shell__tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  padding: 0.55rem clamp(0.75rem, 2.5vw, 1.25rem) 0.35rem;
+  flex-wrap: nowrap;
+  gap: 0.28rem;
+  padding: 0.45rem 0.4rem 0.3rem;
   flex: 0 0 auto;
   border-bottom: 1px solid var(--glass-border);
   background: rgba(10, 15, 24, 0.55);
@@ -7923,18 +7923,19 @@ html.dashbird-view-mobile .page-view--mobile:not([hidden]) {
 
 .mobile-shell__tab {
   --tab-accent: 126, 200, 255;
-  flex: 1 1 4.2rem;
-  min-width: 4.2rem;
-  min-height: 2.5rem;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2.35rem;
   border-radius: 0.5rem;
   border: 1px solid rgba(var(--tab-accent), 0.24);
   background: rgba(var(--tab-accent), 0.08);
   color: rgba(var(--tab-accent), 0.85);
-  font-size: 0.72rem;
+  font-size: clamp(0.58rem, 2.65vw, 0.72rem);
   font-weight: 600;
   letter-spacing: 0.01em;
+  white-space: nowrap;
   cursor: pointer;
-  padding: 0.35rem 0.15rem;
+  padding: 0.32rem 0.04rem;
   transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -7967,6 +7968,10 @@ html.dashbird-view-mobile .page-view--mobile:not([hidden]) {
 
 .mobile-shell__tab--contacts {
   --tab-accent: 45, 212, 191;
+}
+
+.mobile-shell__tab--library {
+  --tab-accent: 244, 114, 182;
 }
 
 .mobile-shell__tab--groups {
