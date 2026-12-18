@@ -14,129 +14,24 @@ const CHECKS = [
   ['useful', 'Useful', 'Not useful', 'Possibly useful'],
 ];
 
-/** TikTok collection counts on @heyheyjaybird, Dec 15, 2026. A video sits in one tag. */
-const FOLDERS = [
-  {
-    id: 'workbench',
-    name: 'Workbench',
-    opens: 'The app, the course, and the tools you sit down to use.',
-    tags: [
-      ['ai tools', 530],
-      ['programming', 30],
-      ['chat gpt', 29],
-      ['tools', 12],
-      ['ai dashboard', 3],
-      ['Cyber privacy', 3],
-      ['bird tech', 1],
-    ],
-  },
-  {
-    id: 'mind',
-    name: 'Mind and body',
-    opens: 'Advice, health, relationships, and study.',
-    tags: [
-      ['advice', 470],
-      ['liberation', 26],
-      ['relationship advice', 22],
-      ['therapy', 19],
-      ['education', 13],
-      ['health', 13],
-      ['working out', 12],
-      ['Spanish', 6],
-      ['Spanish', 5],
-      ['philosophy and society', 3],
-      ['peptides', 2],
-      ['fundamentals', 2],
-      ['personal coaching', 1],
-      ['dating', 1],
-      ['dating game', 1],
-      ['language', 1],
-    ],
-  },
-  {
-    id: 'play',
-    name: 'Play',
-    opens: 'Music, trips, jokes, and videos to pass on.',
-    tags: [
-      ['music', 196],
-      ['travel', 46],
-      ['share!!', 37],
-      ['tricks', 26],
-      ['dance', 23],
-      ['shopping', 23],
-      ['funny', 14],
-      ['produce events', 12],
-      ['cool science', 9],
-      ['events', 8],
-      ['group games', 5],
-      ['recommendations', 4],
-      ['new', 4],
-      ['be funny', 3],
-      ['nuclear', 3],
-      ['lean music theory', 2],
-      ['games', 1],
-    ],
-  },
-  {
-    id: 'work',
-    name: 'Work',
-    opens: 'The business, the money, and getting hired.',
-    tags: [
-      ['Business', 229],
-      ['financial advice', 44],
-      ['content creation', 38],
-      ['resume', 24],
-      ['leadership/operations', 23],
-      ['marketing', 16],
-      ['people management', 6],
-      ['hustles', 4],
-      ['opportunities', 3],
-      ['Branding', 2],
-    ],
-  },
-  {
-    id: 'home',
-    name: 'Home',
-    opens: 'Land, kitchen, and fixing things.',
-    tags: [
-      ['homesteading', 100],
-      ['food /recipes', 68],
-      ['make things', 34],
-      ['knots', 25],
-      ['life hacks', 14],
-      ['food processing', 12],
-      ['food /bread', 8],
-      ['kitchen tricks', 6],
-      ['grow things', 3],
-      ['insect husbandry', 0],
-    ],
-  },
-  {
-    id: 'studio',
-    name: 'Studio',
-    opens: 'Art, clothes, and how you look.',
-    tags: [
-      ['make art', 168],
-      ['sewing', 21],
-      ['taste/ digital art', 11],
-      ['Halloween costume ideas 2026', 10],
-      ['scarf core', 8],
-      ['haircut', 6],
-      ['fashion', 4],
-      ['food art', 3],
-      ['Halloween costume', 1],
-      ['makeup', 1],
-      ['nail art', 1],
-      ['hair', 1],
-    ],
-  },
+/** Default category doors before the live counts arrive from /api/video-library/topics. */
+const DEFAULT_FOLDERS = [
+  { id: 'workbench', name: 'Workbench', opens: 'The app, the course, and the tools you sit down to use.', count: 0 },
+  { id: 'mind', name: 'Mind and body', opens: 'Advice, health, relationships, and study.', count: 0 },
+  { id: 'play', name: 'Play', opens: 'Music, trips, jokes, and videos to pass on.', count: 0 },
+  { id: 'work', name: 'Work', opens: 'The business, the money, and getting hired.', count: 0 },
+  { id: 'home', name: 'Home', opens: 'Land, kitchen, and fixing things.', count: 0 },
+  { id: 'studio', name: 'Studio', opens: 'Art, clothes, and how you look.', count: 0 },
 ];
 
 const state = {
   tab: 'kept',
   /** @type {string} */
   folder: '',
-  topic: '',
+  /** @type {{ id: string, name: string, opens: string, count: number }[]} */
+  folders: DEFAULT_FOLDERS.map((f) => ({ ...f })),
+  /** @type {string[]} */
+  selectedTopics: [],
   q: '',
   /** @type {{ topic: string, count: number }[]} */
   topics: [],
@@ -407,6 +302,7 @@ function card(item, view) {
   ].filter(Boolean);
 
   const body = el('div', { class: 'card__body' });
+  body.append(thumb);
   body.append(el('h3', { class: 'card__title', text: item.title || itemLabel(item) }));
   const meta = el('p', { class: 'card__meta', text: metaBits.join(' · ') });
   if (item.shelf === 'dated') meta.append(' ', el('span', { class: 'badge', text: 'May go stale' }));
@@ -460,8 +356,9 @@ function card(item, view) {
             class: 'chip chip--small',
             type: 'button',
             text: t,
-            title: `Show everything under ${t}`,
-            onclick: () => chooseTopic(t),
+            'aria-pressed': String(state.selectedTopics.includes(t)),
+            title: `Toggle filter for ${t}`,
+            onclick: () => toggleTopic(t, true),
           }),
         ),
       ),
@@ -490,8 +387,7 @@ function card(item, view) {
   }
   actions.append(buttons);
 
-  const article = el('article', { class: 'card' }, [thumb, body]);
-  article.append(actions);
+  const article = el('article', { class: 'card' }, [body, actions]);
   return article;
 }
 
@@ -518,11 +414,9 @@ function renderTabs() {
 
 function renderFolders() {
   const doors = $('folder-doors');
-  const tags = $('folder-tags');
-  if (!doors || !tags) return;
+  if (!doors) return;
   doors.replaceChildren();
-  for (const folder of FOLDERS) {
-    const count = folder.tags.reduce((sum, tag) => sum + tag[1], 0);
+  for (const folder of state.folders) {
     doors.append(
       el(
         'button',
@@ -530,30 +424,14 @@ function renderFolders() {
           class: 'door',
           type: 'button',
           'aria-pressed': String(state.folder === folder.id),
-          onclick: () => {
-            state.folder = state.folder === folder.id ? '' : folder.id;
-            renderFolders();
-          },
+          onclick: () => chooseFolder(folder.id),
         },
         [
           el('span', { class: 'door__name', text: folder.name }),
-          el('span', { class: 'door__count', text: plural(count, 'video', 'videos') }),
+          el('span', { class: 'door__count', text: plural(folder.count, 'video', 'videos') }),
           el('span', { class: 'door__line', text: folder.opens }),
         ],
       ),
-    );
-  }
-  const open = FOLDERS.find((folder) => folder.id === state.folder);
-  tags.replaceChildren();
-  tags.hidden = !open;
-  if (!open) return;
-  tags.setAttribute('aria-label', `Tags in ${open.name}`);
-  for (const [name, videos] of open.tags) {
-    tags.append(
-      el('span', { class: 'chip chip--static' }, [
-        name,
-        el('span', { class: 'chip__count', text: String(videos) }),
-      ]),
     );
   }
 }
@@ -604,7 +482,11 @@ function renderTopics() {
   const box = $('topics');
   box.replaceChildren();
   const q = state.q.trim().toLowerCase();
-  const shown = state.topics.filter((t) => !q || t.topic.includes(q) || t.topic === state.topic);
+  const selected = new Set(state.selectedTopics);
+  const shown = state.topics.filter((t) => !q || t.topic.includes(q) || selected.has(t.topic));
+  const folder = state.folders.find((f) => f.id === state.folder);
+  box.setAttribute('aria-label', folder ? `Tags in ${folder.name}` : 'Topics');
+  box.hidden = shown.length === 0;
   for (const t of shown.slice(0, 80)) {
     box.append(
       el(
@@ -612,8 +494,8 @@ function renderTopics() {
         {
           class: 'chip',
           type: 'button',
-          'aria-pressed': String(t.topic === state.topic),
-          onclick: () => chooseTopic(t.topic === state.topic ? '' : t.topic),
+          'aria-pressed': String(selected.has(t.topic)),
+          onclick: () => toggleTopic(t.topic),
         },
         [t.topic, el('span', { class: 'chip__count', text: String(t.count) })],
       ),
@@ -625,12 +507,14 @@ function renderKept() {
   const heading = $('kept-heading');
   heading.replaceChildren();
   const project = state.projects.find((p) => p.id === state.projectId);
-  const filtered = Boolean(project || state.topic || state.q.trim());
+  const folder = state.folders.find((f) => f.id === state.folder);
+  const hasTags = state.selectedTopics.length > 0;
+  const filtered = Boolean(project || folder || hasTags || state.q.trim());
   const canWatch = state.kept.length > 0;
   heading.hidden = !filtered && !canWatch;
   const lead = el('span', { class: 'list-heading__lead' });
-  if (project || state.topic) {
-    const label = [project?.name, state.topic].filter(Boolean).join(' · ');
+  if (project || folder || hasTags) {
+    const label = [project?.name, folder?.name, state.selectedTopics.join(', ')].filter(Boolean).join(' · ');
     lead.append(el('strong', { text: label }), ` · ${plural(state.keptTotal, 'video', 'videos')}`);
     lead.append(
       ' ',
@@ -638,11 +522,7 @@ function renderKept() {
         class: 'linkish',
         type: 'button',
         text: 'Show all',
-        onclick: () => {
-          state.projectId = 0;
-          renderProjects();
-          chooseTopic('');
-        },
+        onclick: () => clearFilters(),
       }),
     );
   } else if (state.q.trim()) {
@@ -665,11 +545,10 @@ function renderKept() {
   const list = $('kept-list');
   list.replaceChildren();
   if (!state.kept.length) {
-    const filtered = Boolean(state.topic || state.q.trim() || state.projectId);
     list.append(
       el('p', {
         class: 'empty',
-        text: state.projectId && !state.topic && !state.q.trim()
+        text: state.projectId && !folder && !hasTags && !state.q.trim()
           ? 'Nothing in this project yet.'
           : filtered
             ? 'Nothing in the library matches that.'
@@ -827,7 +706,15 @@ async function loadStatus() {
 }
 
 async function loadTopics() {
-  state.topics = (await api('/topics')).topics || [];
+  const qs = state.folder ? `?folder=${encodeURIComponent(state.folder)}` : '';
+  const data = await api(`/topics${qs}`);
+  state.topics = data.topics || [];
+  if (Array.isArray(data.folders) && data.folders.length) {
+    state.folders = data.folders;
+    renderFolders();
+  }
+  const available = new Set(state.topics.map((t) => t.topic));
+  state.selectedTopics = state.selectedTopics.filter((t) => available.has(t));
   renderTopics();
 }
 
@@ -842,7 +729,8 @@ async function loadProjects() {
  */
 async function loadKept(more = false) {
   const params = new URLSearchParams({ status: 'kept', limit: String(PAGE_SIZE) });
-  if (state.topic) params.set('topic', state.topic);
+  if (state.folder) params.set('folder', state.folder);
+  for (const t of state.selectedTopics) params.append('topic', t);
   if (state.projectId) params.set('project', String(state.projectId));
   if (state.q.trim()) params.set('q', state.q.trim());
   if (more) params.set('offset', String(state.kept.length));
@@ -982,17 +870,52 @@ async function unassignProject(item, projectId) {
   await refreshAll();
 }
 
-function chooseTopic(topic) {
-  state.topic = topic;
-  state.q = '';
-  /** @type {HTMLInputElement} */ ($('search')).value = '';
+/**
+ * @param {string} folderId
+ */
+function chooseFolder(folderId) {
+  state.folder = state.folder === folderId ? '' : folderId;
+  state.selectedTopics = [];
+  if (state.tab !== 'kept') {
+    state.tab = 'kept';
+    renderTabs();
+  }
+  renderFolders();
+  void Promise.all([loadTopics(), loadKept()]);
+}
+
+/**
+ * @param {string} topic
+ * @param {boolean} [scrollToResults]
+ */
+function toggleTopic(topic, scrollToResults = false) {
+  if (!topic) {
+    state.selectedTopics = [];
+  } else if (state.selectedTopics.includes(topic)) {
+    state.selectedTopics = state.selectedTopics.filter((t) => t !== topic);
+  } else {
+    state.selectedTopics = [...state.selectedTopics, topic];
+  }
   if (state.tab !== 'kept') {
     state.tab = 'kept';
     renderTabs();
   }
   renderTopics();
   void loadKept();
-  if (topic) $('kept-heading').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (scrollToResults && state.selectedTopics.length) {
+    $('kept-heading').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+function clearFilters() {
+  state.projectId = 0;
+  state.folder = '';
+  state.selectedTopics = [];
+  state.q = '';
+  /** @type {HTMLInputElement} */ ($('search')).value = '';
+  renderProjects();
+  renderFolders();
+  void Promise.all([loadTopics(), loadKept()]);
 }
 
 /**
@@ -1353,7 +1276,8 @@ function openFeed() {
 async function fillFeed() {
   if (!state.feedOpen || state.kept.length >= state.keptTotal) return;
   const params = new URLSearchParams({ status: 'kept', limit: '500' });
-  if (state.topic) params.set('topic', state.topic);
+  if (state.folder) params.set('folder', state.folder);
+  for (const t of state.selectedTopics) params.append('topic', t);
   if (state.projectId) params.set('project', String(state.projectId));
   if (state.q.trim()) params.set('q', state.q.trim());
   let data;
@@ -1401,7 +1325,6 @@ function init() {
   let searchTimer = 0;
   $('search').addEventListener('input', (ev) => {
     state.q = /** @type {HTMLInputElement} */ (ev.target).value;
-    state.topic = '';
     renderTopics();
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => void loadKept(), 220);

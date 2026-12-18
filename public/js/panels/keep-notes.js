@@ -632,6 +632,59 @@ export function mountKeepNotes(root) {
     return insertBefore ? card : card.nextElementSibling;
   }
 
+  let masonryRaf = 0;
+
+  /**
+   * Google Keep-style shortest-column masonry: preserves left-to-right reading order
+   * while packing cards tightly with no empty vertical row gaps on both mobile and desktop.
+   * @param {HTMLElement} grid
+   */
+  function layoutMasonryGrid(grid) {
+    const cards = [...grid.querySelectorAll(':scope > .keep-notes__card')];
+    if (!cards.length) {
+      grid.style.height = '';
+      return;
+    }
+    const width = grid.clientWidth;
+    if (width <= 0) return;
+    const isMobile = root.classList.contains('mobile-shell__pane');
+    const gap = isMobile ? 10 : 8;
+    const cols = isMobile ? 2 : Math.max(1, Math.floor((width + gap) / (128 + gap)));
+    const colWidth = (width - gap * (cols - 1)) / cols;
+    const colHeights = new Array(cols).fill(0);
+
+    for (const card of cards) {
+      card.style.width = `${colWidth}px`;
+    }
+    for (const card of cards) {
+      let col = 0;
+      for (let i = 1; i < cols; i += 1) {
+        if (colHeights[i] < colHeights[col]) col = i;
+      }
+      const x = col * (colWidth + gap);
+      const y = colHeights[col];
+      card.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+      colHeights[col] = y + card.offsetHeight + gap;
+    }
+    const maxH = Math.max(...colHeights, 0);
+    grid.style.height = `${Math.max(0, Math.ceil(maxH - gap))}px`;
+  }
+
+  function scheduleMasonry() {
+    if (masonryRaf) cancelAnimationFrame(masonryRaf);
+    masonryRaf = requestAnimationFrame(() => {
+      masonryRaf = 0;
+      layoutMasonryGrid(pinnedGrid);
+      layoutMasonryGrid(othersGrid);
+    });
+  }
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => scheduleMasonry());
+    ro.observe(pinnedGrid);
+    ro.observe(othersGrid);
+  }
+
   /**
    * @param {HTMLElement} grid
    */
@@ -645,6 +698,7 @@ export function mountKeepNotes(root) {
       const before = dragInsertBefore(grid, e.clientX, e.clientY);
       if (before) grid.insertBefore(dragging, before);
       else grid.append(dragging);
+      layoutMasonryGrid(grid);
     });
     grid.addEventListener('drop', (e) => {
       if (selectMode) return;
@@ -976,6 +1030,8 @@ export function mountKeepNotes(root) {
           img.className = 'keep-notes__card-img';
           img.alt = title || 'Note image';
           img.loading = 'lazy';
+          img.addEventListener('load', scheduleMasonry);
+          img.addEventListener('error', scheduleMasonry);
           img.src = attachmentUrl(note);
           item.append(img);
         } else if (note.attachment.type === 'voice') {
@@ -1156,6 +1212,7 @@ export function mountKeepNotes(root) {
     for (const id of pendingDeletes.keys()) markCardPendingDelete(id);
     for (const id of pendingArchives.keys()) markCardPendingArchive(id);
     syncSelectBar();
+    scheduleMasonry();
   }
 
   /**

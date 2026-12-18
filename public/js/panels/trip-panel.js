@@ -595,12 +595,6 @@ export function mountTripPanel(root, opts = {}) {
     head.append(title, when, remove);
     wrap.append(head);
 
-    if (trip.researchMessage) {
-      const msg = document.createElement('p');
-      msg.className = 'trip-panel__summary';
-      msg.textContent = trip.researchMessage;
-      wrap.append(msg);
-    }
     if (trip.researchError && trip.researchStatus === 'error') {
       const err = document.createElement('p');
       err.className = 'events-finder__msg events-finder__msg--err';
@@ -608,141 +602,9 @@ export function mountTripPanel(root, opts = {}) {
       wrap.append(err);
     }
 
-    const reminder = renderWhatsappReminder(trip);
-    if (reminder) wrap.append(reminder);
-
     const events = (Array.isArray(trip.events) ? trip.events : []).filter((ev) => eventOnTrip(ev, trip));
     wrap.append(renderEventBrowser(events, trip));
     return wrap;
-  }
-
-  /**
-   * @param {object} trip
-   * @returns {HTMLElement | null}
-   */
-  function renderWhatsappReminder(trip) {
-    const wa = trip?.whatsappScrape;
-    if (!wa || typeof wa !== 'object') return null;
-    const remindOn = String(wa.remindOn || '').slice(0, 10);
-    const remindUntil = String(wa.remindUntil || '').slice(0, 10);
-    const cadenceDays = Math.max(1, Number(wa.cadenceDays) || 1);
-    const scrapeFrom = String(wa.scrapeFromDate || '').slice(0, 10);
-    if (!remindOn && !scrapeFrom) return null;
-    if (remindOn && wa.dismissedForDate === remindOn) return null;
-
-    const today = String(payload?.today || new Date().toISOString().slice(0, 10)).slice(0, 10);
-    if (remindUntil && !remindOn && today > remindUntil) return null;
-    const due = Boolean(remindOn && today >= remindOn && (!remindUntil || today <= remindUntil));
-    const baseNext = remindOn && remindOn > today ? remindOn : today;
-    const nextCandidate = addDaysYmd(baseNext, cadenceDays);
-    const nextRemindOn = remindUntil && nextCandidate <= remindUntil ? nextCandidate : null;
-
-    const box = document.createElement('div');
-    box.className = `trip-panel__reminder${due ? ' trip-panel__reminder--due' : ''}`;
-
-    const head = document.createElement('p');
-    head.className = 'trip-panel__draft-title';
-    const rangeTail = remindUntil ? ` · daily thru ${formatDay(remindUntil)}` : '';
-    head.textContent = due
-      ? `WhatsApp scrape due (${formatDay(remindOn)})${rangeTail}`
-      : remindOn
-        ? `WhatsApp reminder · ${formatDay(remindOn)}${rangeTail}`
-        : 'WhatsApp scrape checkpoint';
-
-    const copy = document.createElement('p');
-    copy.className = 'trip-panel__summary';
-    copy.textContent = wa.note
-      || (scrapeFrom
-        ? `Next scrape: check PR WhatsApp groups from ${formatDay(scrapeFrom)} onward.`
-        : 'Check PR WhatsApp groups for new trip events.');
-
-    box.append(head, copy);
-
-    const groups = Array.isArray(wa.groups) ? wa.groups : [];
-    if (groups.length) {
-      const details = document.createElement('details');
-      details.className = 'trip-panel__reminder-details';
-      const summary = document.createElement('summary');
-      summary.textContent = `Where we left off (${groups.length} chats · from ${scrapeFrom ? formatDay(scrapeFrom) : 'last check'})`;
-      const list = document.createElement('ul');
-      list.className = 'trip-panel__site-list';
-      for (const g of groups) {
-        const li = document.createElement('li');
-        const parts = [g.name];
-        if (g.lastMessageAt) parts.push(`last msg ${g.lastMessageAt}`);
-        if (g.lastNote) parts.push(g.lastNote);
-        li.textContent = parts.join(' — ');
-        list.append(li);
-      }
-      details.append(summary, list);
-      box.append(details);
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'trip-panel__row';
-    const doneBtn = button('Mark scraped today', 'events-finder__view-toggle trip-panel__primary');
-    doneBtn.addEventListener('click', () => {
-      doneBtn.disabled = true;
-      const nextNote = nextRemindOn
-        ? `Scraped through ${formatDay(today)}. Next scrape (${formatDay(nextRemindOn)}) starts from ${formatDay(today)} onward (thru ${formatDay(remindUntil)}).`
-        : `Scraped through ${formatDay(today)} (final trip scrape complete).`;
-      void send(`/api/trips/${encodeURIComponent(trip.id)}/whatsapp-scrape`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          lastScrapedAt: new Date().toISOString(),
-          scrapeFromDate: today,
-          remindOn: nextRemindOn,
-          dismissedForDate: null,
-          note: nextNote,
-        }),
-      })
-        .then(() => load(true))
-        .catch((e) => {
-          setStatus(e?.message || 'Could not update checkpoint.', true);
-          doneBtn.disabled = false;
-        });
-    });
-    actions.append(doneBtn);
-
-    if (remindOn && nextRemindOn) {
-      const skipBtn = button('Skip today', 'events-finder__view-toggle');
-      skipBtn.addEventListener('click', () => {
-        skipBtn.disabled = true;
-        void send(`/api/trips/${encodeURIComponent(trip.id)}/whatsapp-scrape`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            remindOn: nextRemindOn,
-            dismissedForDate: null,
-          }),
-        })
-          .then(() => load(true))
-          .catch((e) => {
-            setStatus(e?.message || 'Could not reschedule reminder.', true);
-            skipBtn.disabled = false;
-          });
-      });
-      actions.append(skipBtn);
-    }
-
-    if (remindOn) {
-      const stopBtn = button(nextRemindOn ? 'Stop reminders' : 'Dismiss', 'events-finder__view-toggle');
-      stopBtn.addEventListener('click', () => {
-        stopBtn.disabled = true;
-        void send(`/api/trips/${encodeURIComponent(trip.id)}/whatsapp-scrape`, {
-          method: 'PATCH',
-          body: JSON.stringify({ remindOn: null, dismissedForDate: remindOn }),
-        })
-          .then(() => load(true))
-          .catch((e) => {
-            setStatus(e?.message || 'Could not dismiss reminder.', true);
-            stopBtn.disabled = false;
-          });
-      });
-      actions.append(stopBtn);
-    }
-
-    box.append(actions);
-    return box;
   }
 
   /**
@@ -922,17 +784,22 @@ export function mountTripPanel(root, opts = {}) {
       sitesDialog.list.append(row);
     }
 
-    // 2. Featured row: WhatsApp groups (manual / no-API source reminder)
+    // 2. Featured row: WhatsApp groups (manual / no-API source + reminder controls)
     {
       const wa = trip.whatsappScrape && typeof trip.whatsappScrape === 'object' ? trip.whatsappScrape : null;
       const waEventsCount = allEvents.filter((ev) => /whatsapp/i.test(String(ev?.source || ''))).length;
       const today = String(payload?.today || new Date().toISOString().slice(0, 10)).slice(0, 10);
       const remindOn = String(wa?.remindOn || '').slice(0, 10);
+      const remindUntil = String(wa?.remindUntil || '').slice(0, 10);
+      const cadenceDays = Math.max(1, Number(wa?.cadenceDays) || 1);
       const scrapeFrom = String(wa?.scrapeFromDate || '').slice(0, 10);
-      const due = Boolean(remindOn && today >= remindOn && wa?.dismissedForDate !== remindOn);
+      const due = Boolean(remindOn && today >= remindOn && wa?.dismissedForDate !== remindOn && (!remindUntil || today <= remindUntil));
+      const baseNext = remindOn && remindOn > today ? remindOn : today;
+      const nextCandidate = addDaysYmd(baseNext, cadenceDays);
+      const nextRemindOn = remindUntil && nextCandidate && nextCandidate <= remindUntil ? nextCandidate : null;
 
       const row = document.createElement('div');
-      row.className = `trip-panel__site-row trip-panel__site-row--manual${due ? ' trip-panel__site-row--due' : ''}`;
+      row.className = `trip-panel__site-row trip-panel__site-row--manual trip-panel__site-row--whatsapp${due ? ' trip-panel__site-row--due' : ''}`;
       const copy = document.createElement('div');
       copy.className = 'trip-panel__site-copy';
       const nameRow = document.createElement('div');
@@ -948,32 +815,59 @@ export function mountTripPanel(root, opts = {}) {
 
       const meta = document.createElement('p');
       meta.className = 'trip-panel__site-meta';
+      const rangeTail = remindUntil ? ` · daily thru ${formatDay(remindUntil)}` : '';
       const waBits = [formatCheckedAt(wa?.lastScrapedAt)];
-      if (remindOn) waBits.push(due ? `Check due (${formatDay(remindOn)})` : `Next check ${formatDay(remindOn)}`);
-      else if (scrapeFrom) waBits.push(`Resume from ${formatDay(scrapeFrom)}`);
+      if (remindOn) {
+        waBits.push(
+          due
+            ? `WhatsApp scrape due (${formatDay(remindOn)})${rangeTail}`
+            : `WhatsApp reminder · ${formatDay(remindOn)}${rangeTail}`,
+        );
+      } else if (scrapeFrom) {
+        waBits.push(`Resume from ${formatDay(scrapeFrom)}`);
+      }
       meta.textContent = waBits.join(' · ');
       copy.append(meta);
 
       const why = document.createElement('p');
       why.className = 'trip-panel__note';
-      const groupNames = Array.isArray(wa?.groups) ? wa.groups.map((g) => g?.name).filter(Boolean) : [];
+      const groups = Array.isArray(wa?.groups) ? wa.groups : [];
+      const groupNames = groups.map((g) => g?.name).filter(Boolean);
       why.textContent = wa?.note
         || (groupNames.length
           ? `Dashbird cannot access WhatsApp directly. Check: ${groupNames.join(', ')}.`
           : 'Dashbird cannot access WhatsApp directly — check your local trip groups manually and mark checked here.');
       copy.append(why);
 
-      const waBtn = button('Mark checked', 'events-finder__view-toggle');
-      waBtn.title = 'Record that you manually checked WhatsApp groups today';
-      waBtn.addEventListener('click', () => {
-        waBtn.disabled = true;
-        const remindUntil = String(wa?.remindUntil || '').slice(0, 10);
-        const cadence = Math.max(1, Number(wa?.cadenceDays) || 1);
-        const candidateNext = addDaysYmd(today, cadence);
-        const nextRemindOn = remindUntil && candidateNext && candidateNext <= remindUntil ? candidateNext : null;
+      if (groups.length) {
+        const details = document.createElement('details');
+        details.className = 'trip-panel__reminder-details';
+        const summary = document.createElement('summary');
+        summary.textContent = `Where we left off (${groups.length} chats · from ${scrapeFrom ? formatDay(scrapeFrom) : 'last check'})`;
+        const list = document.createElement('ul');
+        list.className = 'trip-panel__site-list';
+        for (const g of groups) {
+          const li = document.createElement('li');
+          const parts = [g.name];
+          if (g.lastMessageAt) parts.push(`last msg ${g.lastMessageAt}`);
+          if (g.lastNote) parts.push(g.lastNote);
+          li.textContent = parts.join(' — ');
+          list.append(li);
+        }
+        details.append(summary, list);
+        copy.append(details);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'trip-panel__row trip-panel__whatsapp-actions';
+
+      const doneBtn = button('Mark scraped today', 'events-finder__view-toggle trip-panel__primary');
+      doneBtn.title = 'Record that you manually checked WhatsApp groups today';
+      doneBtn.addEventListener('click', () => {
+        doneBtn.disabled = true;
         const nextNote = nextRemindOn
-          ? `Checked through ${formatDay(today)}. Next check (${formatDay(nextRemindOn)}) starts from ${formatDay(today)} onward (thru ${formatDay(remindUntil)}).`
-          : `Checked manually through ${formatDay(today)}. Next check starts from ${formatDay(today)} onward.`;
+          ? `Scraped through ${formatDay(today)}. Next scrape (${formatDay(nextRemindOn)}) starts from ${formatDay(today)} onward (thru ${formatDay(remindUntil)}).`
+          : `Scraped through ${formatDay(today)} (final trip scrape complete).`;
         void send(`/api/trips/${encodeURIComponent(trip.id)}/whatsapp-scrape`, {
           method: 'PATCH',
           body: JSON.stringify({
@@ -987,10 +881,50 @@ export function mountTripPanel(root, opts = {}) {
           .then(() => load(true))
           .catch((e) => {
             setStatus(e?.message || 'Could not update WhatsApp checkpoint.', true);
-            waBtn.disabled = false;
+            doneBtn.disabled = false;
           });
       });
-      row.append(copy, waBtn);
+      actions.append(doneBtn);
+
+      if (remindOn && nextRemindOn) {
+        const skipBtn = button('Skip today', 'events-finder__view-toggle');
+        skipBtn.addEventListener('click', () => {
+          skipBtn.disabled = true;
+          void send(`/api/trips/${encodeURIComponent(trip.id)}/whatsapp-scrape`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              remindOn: nextRemindOn,
+              dismissedForDate: null,
+            }),
+          })
+            .then(() => load(true))
+            .catch((e) => {
+              setStatus(e?.message || 'Could not reschedule reminder.', true);
+              skipBtn.disabled = false;
+            });
+        });
+        actions.append(skipBtn);
+      }
+
+      if (remindOn) {
+        const stopBtn = button(nextRemindOn ? 'Stop reminders' : 'Dismiss', 'events-finder__view-toggle');
+        stopBtn.addEventListener('click', () => {
+          stopBtn.disabled = true;
+          void send(`/api/trips/${encodeURIComponent(trip.id)}/whatsapp-scrape`, {
+            method: 'PATCH',
+            body: JSON.stringify({ remindOn: null, dismissedForDate: remindOn }),
+          })
+            .then(() => load(true))
+            .catch((e) => {
+              setStatus(e?.message || 'Could not dismiss reminder.', true);
+              stopBtn.disabled = false;
+            });
+        });
+        actions.append(stopBtn);
+      }
+
+      copy.append(actions);
+      row.append(copy);
       sitesDialog.list.append(row);
     }
 
@@ -1344,10 +1278,6 @@ export function mountTripPanel(root, opts = {}) {
     list.className = 'events-finder__list trip-panel__list';
     browser.append(list);
 
-    const count = document.createElement('p');
-    count.className = 'trip-panel__count';
-    browser.append(count);
-
     /** @type {object[]} */
     let skipped = Array.isArray(trip.skippedEvents) ? trip.skippedEvents.slice() : [];
     let showSkipped = false;
@@ -1473,9 +1403,6 @@ export function mountTripPanel(root, opts = {}) {
           onUnskip: () => { void unskipEvent(ev); },
         }));
       }
-      count.textContent = showSkipped
-        ? `${shown.length} skipped`
-        : `${shown.length} event${shown.length === 1 ? '' : 's'}`;
     }
 
     paintList();
@@ -1631,30 +1558,31 @@ export function mountTripPanel(root, opts = {}) {
   }
 
   /**
+   * @param {string} sentence
+   */
+  function isDatePlaceFiller(sentence) {
+    const s = String(sentence || '').trim();
+    if (!s) return true;
+    return /^(it\s+(is|meets|starts|runs|happens|takes place)|this\s+event\s+(is|meets|starts|runs|happens|takes place)|meets\s+at|located\s+at|open\s+(until|from)|starting\s+at|runs\s+from|doors\s+open)\b/i.test(
+      s,
+    );
+  }
+
+  /**
    * @param {object} ev
    */
   function cardBlurb(ev) {
     const stored = decodeText(ev?.blurb || '');
-    const storedParts = sentenceParts(stored);
-    if (storedParts.length >= 2 && !looksSpanish(stored)) {
-      return `${storedParts[0]} ${storedParts[1]}`;
+    const storedParts = sentenceParts(stored).filter((part) => !isDatePlaceFiller(part));
+    if (storedParts.length && !looksSpanish(stored)) {
+      return storedParts.slice(0, 2).join(' ');
     }
     const desc = decodeText(ev?.description || '');
-    const descParts = sentenceParts(desc);
-    if (descParts.length >= 2 && !looksSpanish(desc)) {
-      return `${descParts[0]} ${descParts[1]}`;
+    const descParts = sentenceParts(desc).filter((part) => !isDatePlaceFiller(part));
+    if (descParts.length && !looksSpanish(desc)) {
+      return descParts.slice(0, 2).join(' ');
     }
-    const title = decodeText(ev?.title) || 'This event';
-    const place = decodeText(ev?.venue || ev?.location || '');
-    const city = decodeText(ev?.city || '');
-    const when = tripWhen(ev);
-    const price = decodeText(ev?.priceLabel || '');
-    const first = place ? `${title} is at ${place}.` : `${title} is in ${city || 'this city'}.`;
-    let second = 'See the event page for the time and how to get in.';
-    if (price && when && when !== 'Date to be confirmed') second = `${when}. Listed at ${price}.`;
-    else if (when && when !== 'Date to be confirmed') second = when.endsWith('.') ? when : `${when}.`;
-    else if (price) second = `It is listed at ${price}.`;
-    return `${first} ${second}`;
+    return '';
   }
 
   /**
@@ -1725,7 +1653,9 @@ export function mountTripPanel(root, opts = {}) {
 
     const blurb = document.createElement('p');
     blurb.className = 'events-finder__card-blurb';
-    blurb.textContent = cardBlurb(ev);
+    const blurbText = cardBlurb(ev);
+    if (blurbText) blurb.textContent = blurbText;
+    else blurb.hidden = true;
 
     const actions = document.createElement('div');
     actions.className = 'events-finder__card-actions';

@@ -11,7 +11,7 @@
     -->
     <link rel="manifest" href="/library/manifest.webmanifest?v=2" crossorigin="use-credentials" />
     <link rel="icon" type="image/png" href="/library/icon-192.png" />
-    <link rel="stylesheet" href="/library/library.css?v=16" />
+    <link rel="stylesheet" href="/library/library.css?v=17" />
     <script>
       if (window.top !== window.self) document.documentElement.classList.add('is-embed');
       if ('serviceWorker' in navigator) navigator.serviceWorker.register('/library/sw.js');
@@ -92,13 +92,11 @@
             <h2 id="folders-title" class="folders__title">Folders</h2>
             <div id="projects" class="projects" aria-label="Projects"></div>
           </div>
-          <p class="folders__note">The collection names stay. These six are the doors in front of them.</p>
           <label class="visually-hidden" for="search">Search topics and videos</label>
           <input id="search" class="search" type="search" placeholder="Search topics and videos" />
           <div id="folder-doors" class="folders__doors"></div>
-          <div id="folder-tags" class="folders__tags" hidden></div>
+          <div id="topics" class="topics" aria-label="Topics"></div>
         </section>
-        <div id="topics" class="topics" aria-label="Topics"></div>
         <div id="kept-heading" class="list-heading" hidden></div>
         <div id="kept-list" class="cards"></div>
       </section>
@@ -113,7 +111,7 @@
       <p id="status-line" class="status-line"></p>
     </main>
 
-    <script type="module" src="/library/library.js?v=12"></script>
+    <script type="module" src="/library/library.js?v=13"></script>
     <script type="module" src="/library/site-header.js?v=1"></script>
   </body>
 </html>

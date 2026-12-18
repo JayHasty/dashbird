@@ -246,7 +246,7 @@ async function mountDeferredPanels(config) {
       }),
     ),
     mountWhenReady('trip', () =>
-      import('./panels/trip-panel.js?v=trip-purple-2').then(({ mountTripPanel }) => {
+      import('./panels/trip-panel.js?v=tickets-20261218').then(({ mountTripPanel }) => {
         mountTripPanel(document.getElementById('mount-trip'));
       }),
     ),
@@ -286,7 +286,7 @@ async function mainMobile() {
 
   const [{ mountViewModeToggle }, { mountMobileShell }] = await Promise.all([
     import('./panels/view-mode-toggle.js'),
-    import('./panels/mobile-shell.js?v=now-robot-1'),
+    import('./panels/mobile-shell.js?v=tickets-20261218'),
   ]);
 
   mountViewModeToggle(document.getElementById('mount-view-mode'));
@@ -419,7 +419,7 @@ async function mainDesktop() {
     })
     .catch((e) => console.error('Tasks mount failed:', e));
 
-  void import('./panels/keep-notes.js')
+  void import('./panels/keep-notes.js?v=tickets-20261218')
     .then(({ mountKeepNotes }) => {
       mountKeepNotes(document.getElementById('mount-keep-notes'));
     })

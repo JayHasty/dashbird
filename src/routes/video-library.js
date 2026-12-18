@@ -24,6 +24,7 @@ import {
   createProject,
   deleteItem,
   getItem,
+  listFolders,
   listItems,
   listProjects,
   listTopics,
@@ -54,8 +55,9 @@ router.get('/status', (_req, res) => {
   res.json(videoLibraryStatus());
 });
 
-router.get('/topics', (_req, res) => {
-  res.json({ topics: listTopics() });
+router.get('/topics', (req, res) => {
+  const folder = String(req.query.folder || '').trim();
+  res.json({ topics: listTopics({ folder }), folders: listFolders() });
 });
 
 router.get('/projects', (_req, res) => {
@@ -72,6 +74,20 @@ router.post('/projects', (req, res) => {
   res.status(project.created ? 201 : 200).json({ project: { id: project.id, name: project.name } });
 });
 
+/**
+ * Parse repeated or comma-separated `topic`/`topics` query values.
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+function parseTopicQuery(raw) {
+  if (Array.isArray(raw)) {
+    return raw.flatMap((v) => String(v || '').split(',')).map((s) => s.trim()).filter(Boolean);
+  }
+  const s = String(raw || '').trim();
+  if (!s) return [];
+  return s.split(',').map((part) => part.trim()).filter(Boolean);
+}
+
 router.get('/items', (req, res) => {
   const group = String(req.query.status || 'kept');
   const statuses = LIST_GROUPS[/** @type {keyof typeof LIST_GROUPS} */ (group)];
@@ -79,9 +95,11 @@ router.get('/items', (req, res) => {
     res.status(400).json({ error: 'bad_status' });
     return;
   }
+  const topics = [...parseTopicQuery(req.query.topics), ...parseTopicQuery(req.query.topic)];
   const result = listItems({
     statuses,
-    topic: String(req.query.topic || ''),
+    folder: String(req.query.folder || ''),
+    topics,
     projectId: Number(req.query.project) || 0,
     q: String(req.query.q || '').slice(0, 200),
     limit: Number(req.query.limit) || 60,

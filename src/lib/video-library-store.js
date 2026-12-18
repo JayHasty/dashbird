@@ -535,8 +535,57 @@ const SEARCH_COLUMNS = [
   'i.domains_json',
 ];
 
+/** Six top-level category doors and the video domains each one owns. */
+export const VIDEO_LIBRARY_FOLDERS = [
+  {
+    id: 'workbench',
+    name: 'Workbench',
+    opens: 'The app, the course, and the tools you sit down to use.',
+    domains: ['models-and-agents', 'coding-craft', 'security-and-privacy', 'product-and-interface', 'electronics'],
+  },
+  {
+    id: 'mind',
+    name: 'Mind and body',
+    opens: 'Advice, health, relationships, and study.',
+    domains: ['body-and-health', 'relationships'],
+  },
+  {
+    id: 'play',
+    name: 'Play',
+    opens: 'Music, trips, jokes, and videos to pass on.',
+    domains: ['events-and-play'],
+  },
+  {
+    id: 'work',
+    name: 'Work',
+    opens: 'The business, the money, and getting hired.',
+    domains: ['career', 'offers-and-sales', 'brand-and-content', 'money', 'people'],
+  },
+  {
+    id: 'home',
+    name: 'Home',
+    opens: 'Land, kitchen, and fixing things.',
+    domains: ['homestead-and-grow', 'food', 'fabrication-and-repair'],
+  },
+  {
+    id: 'studio',
+    name: 'Studio',
+    opens: 'Art, clothes, and how you look.',
+    domains: ['taste-and-culture', 'fiber'],
+  },
+];
+
 /**
- * @param {{ statuses: string[], topic?: string, projectId?: number, q?: string, limit?: number, offset?: number }} query
+ * @param {unknown} raw
+ */
+export function findVideoLibraryFolder(raw) {
+  const id = String(raw || '').trim().toLowerCase();
+  if (!id) return null;
+  return VIDEO_LIBRARY_FOLDERS.find((f) => f.id === id) || null;
+}
+
+/**
+ * @param {{ statuses: string[], folder?: string, topic?: string, topics?: string[], projectId?: number, q?: string, limit?: number, offset?: number }} query
  */
 export function listItems(query) {
   const db = openVideoLibraryDb();
@@ -547,10 +596,26 @@ export function listItems(query) {
   /** @type {(string | number)[]} */
   const params = [...statuses];
 
-  const topic = normalizeTopic(query.topic);
-  if (topic) {
-    where.push('EXISTS (SELECT 1 FROM item_topics t WHERE t.item_id = i.id AND t.topic = ?)');
-    params.push(topic);
+  const folder = findVideoLibraryFolder(query.folder);
+  if (folder && folder.domains.length) {
+    where.push(
+      `EXISTS (SELECT 1 FROM json_each(i.domains_json) d WHERE d.value IN (${folder.domains.map(() => '?').join(', ')}))`,
+    );
+    params.push(...folder.domains);
+  }
+
+  /** @type {string[]} */
+  const topics = [];
+  const rawTopics = Array.isArray(query.topics) ? query.topics : [];
+  for (const raw of [...rawTopics, query.topic]) {
+    const t = normalizeTopic(raw);
+    if (t && !topics.includes(t)) topics.push(t);
+  }
+  if (topics.length) {
+    where.push(
+      `EXISTS (SELECT 1 FROM item_topics t WHERE t.item_id = i.id AND t.topic IN (${topics.map(() => '?').join(', ')}))`,
+    );
+    params.push(...topics);
   }
 
   const projectId = Number(query.projectId);
@@ -592,11 +657,25 @@ export function listItems(query) {
 }
 
 /**
- * Topics on kept videos, most-used first.
+ * Topics on kept videos (optionally scoped to one category folder), most-used first.
+ * @param {{ folder?: string }} [opts]
  * @returns {{ topic: string, count: number }[]}
  */
-export function listTopics() {
+export function listTopics(opts = {}) {
   const db = openVideoLibraryDb();
+  const folder = findVideoLibraryFolder(opts.folder);
+  if (folder && folder.domains.length) {
+    return db
+      .prepare(
+        `SELECT t.topic AS topic, COUNT(*) AS n FROM item_topics t
+         JOIN items i ON i.id = t.item_id
+         WHERE i.status = 'kept'
+           AND EXISTS (SELECT 1 FROM json_each(i.domains_json) d WHERE d.value IN (${folder.domains.map(() => '?').join(', ')}))
+         GROUP BY t.topic ORDER BY n DESC, t.topic ASC`,
+      )
+      .all(...folder.domains)
+      .map((r) => ({ topic: String(r.topic), count: Number(r.n) }));
+  }
   return db
     .prepare(
       `SELECT t.topic AS topic, COUNT(*) AS n FROM item_topics t
@@ -606,6 +685,29 @@ export function listTopics() {
     )
     .all()
     .map((r) => ({ topic: String(r.topic), count: Number(r.n) }));
+}
+
+/**
+ * Top-level category folders with live kept-video counts.
+ * @returns {{ id: string, name: string, opens: string, count: number }[]}
+ */
+export function listFolders() {
+  const db = openVideoLibraryDb();
+  return VIDEO_LIBRARY_FOLDERS.map((folder) => {
+    const row = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM items i
+         WHERE i.status = 'kept'
+           AND EXISTS (SELECT 1 FROM json_each(i.domains_json) d WHERE d.value IN (${folder.domains.map(() => '?').join(', ')}))`,
+      )
+      .get(...folder.domains);
+    return {
+      id: folder.id,
+      name: folder.name,
+      opens: folder.opens,
+      count: Number(row?.n || 0),
+    };
+  });
 }
 
 /**

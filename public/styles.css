@@ -8138,30 +8138,41 @@ html.dashbird-view-mobile .page-view--mobile:not([hidden]) {
   -webkit-overflow-scrolling: touch;
 }
 
-/* Phone notes: two columns in reading order (left, then right, then the next row).
-   CSS multi-column packs top-to-bottom and would scramble that order. */
+/* Phone notes: Google Keep-style shortest-column masonry (2 columns, left-to-right order, no vertical gaps). */
 .mobile-shell__pane.keep-notes .keep-notes__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.65rem;
-  align-items: start;
+  position: relative;
+  display: block;
   column-count: auto;
   column-width: auto;
 }
 
 .mobile-shell__pane.keep-notes .keep-notes__card {
+  position: absolute;
+  top: 0;
+  left: 0;
   min-height: 0;
   margin: 0;
-  padding: 0.9rem 1rem 0.95rem;
+  padding: 0.85rem 0.9rem 0.9rem;
   border-radius: 8px;
   gap: 0.35rem;
+}
+
+.mobile-shell__pane.keep-notes .keep-notes__card-check {
+  top: 0.92rem;
+  left: 0.68rem;
 }
 
 .mobile-shell__pane.keep-notes .keep-notes__card-title {
   font-size: 1rem;
   font-weight: 500;
   line-height: 1.35;
+  padding-left: 1.45rem;
   padding-right: 1.75rem;
+}
+
+.mobile-shell__pane.keep-notes .keep-notes__card-title[hidden] + .keep-notes__card-body {
+  padding-left: 1.45rem;
+  padding-right: 1.5rem;
 }
 
 .mobile-shell__pane.keep-notes .keep-notes__card-body,
@@ -16114,33 +16125,31 @@ html.tasks-keep-tasks-collapsed.tasks-keep-notes-collapsed .row--tasks-keep > .p
 }
 
 .keep-notes__grid {
-  /* Multi-column pack: notes stack top→bottom in each column (no row gaps). */
-  column-width: 7.5rem;
-  column-gap: 0.45rem;
+  /* Google Keep-style shortest-column masonry (positioned by keep-notes.js). */
+  position: relative;
+  display: block;
   margin-bottom: 0.55rem;
 }
 
 .keep-notes__card {
-  position: relative;
+  position: absolute;
+  top: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
   width: 100%;
   max-width: 100%;
   gap: 0.25rem;
   min-height: 4.5rem;
-  margin: 0 0 0.45rem;
+  margin: 0;
   padding: 0.5rem 0.45rem 0.45rem 1.7rem;
   border: 1px solid rgba(120, 150, 200, 0.14);
   border-radius: 9px;
   background: rgba(18, 28, 44, 0.72);
   cursor: pointer;
-  break-inside: avoid;
-  page-break-inside: avoid;
-  -webkit-column-break-inside: avoid;
   transition:
     border-color 0.12s ease,
-    background 0.12s ease,
-    transform 0.12s ease;
+    background 0.12s ease;
 }
 
 .keep-notes__card:hover,
@@ -23954,12 +23963,26 @@ body.dashy--page-now .page-view--now {
 .trip-panel__empty,
 .trip-panel__summary,
 .trip-panel__note,
-.trip-panel__when,
 .trip-panel__count {
   margin: 0;
   color: var(--muted, #9aa3b2);
   font-size: 0.72rem;
   line-height: 1.4;
+}
+
+.trip-panel__when {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin: 0;
+  padding: 0.22rem 0.6rem;
+  border: 1px solid rgba(167, 139, 250, 0.42);
+  border-radius: 7px;
+  background: rgba(167, 139, 250, 0.1);
+  color: var(--text, #e8eaed);
+  font-size: 0.78rem;
+  font-weight: 550;
+  line-height: 1.3;
 }
 
 .trip-panel__title {
@@ -23971,8 +23994,8 @@ body.dashy--page-now .page-view--now {
 .trip-panel__head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.35rem 0.6rem;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
 }
 
 .trip-panel__head .events-finder__view-toggle {
@@ -24265,7 +24288,41 @@ body.dashy--page-now .page-view--now {
   padding-bottom: 0.45rem;
 }
 
+.trip-panel__site-row--whatsapp {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.trip-panel__whatsapp-actions {
+  margin-top: 0.35rem;
+}
+
 .trip-panel-host {
   margin: 0 0 0.75rem;
+}
+
+/* Mobile Events: separate cards for Trip events vs Home events so the two sections split cleanly. */
+.mobile-events__section-card {
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 14px;
+  background: rgba(16, 24, 38, 0.78);
+  padding: 0.85rem 0.75rem;
+  margin: 0 0 1.05rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+.mobile-events__section-card--trip {
+  border-color: rgba(167, 139, 250, 0.34);
+  background: linear-gradient(180deg, rgba(32, 24, 54, 0.62), rgba(14, 20, 32, 0.82));
+}
+
+.mobile-events__section-card--home {
+  border-color: rgba(126, 200, 255, 0.24);
+  background: rgba(14, 22, 34, 0.82);
+  margin-bottom: 0;
+}
+
+.mobile-events__section-card > .trip-panel__home-label {
+  margin-top: 0;
 }
 

@@ -520,39 +520,45 @@ function finishSentence(text) {
 }
 
 /**
+ * Fallback blurb when no descriptive text exists — never repeats venue, neighborhood, date, or time
+ * because those are already shown in the card header.
  * @param {object} ev
  */
 function fallbackBlurb(ev) {
-  const title = decodeText(ev?.title).replace(/^\*+\s*|\s*\*+$/g, '').replace(/\s+/g, ' ') || 'This event';
-  const place = decodeText(ev?.venue || ev?.location || '');
-  const city = decodeText(ev?.city || '');
-  const when = englishDay(ev?.start);
   const price = decodeText(ev?.priceLabel || '');
-  const first = place ? `${title} is at ${place}.` : `${title} is in ${city || 'this city'}.`;
-  let second = 'See the event page for the time and how to get in.';
-  if (when && price) second = `It is on ${when}, listed at ${price}.`;
-  else if (when) second = `It is on ${when}.`;
-  else if (price) second = `It is listed at ${price}.`;
-  return `${first} ${second}`;
+  return price ? `Listed at ${price}.` : '';
 }
 
 /**
- * One real descriptive sentence plus when and where, or two sentences already in English.
- * @param {object} ev
+ * True when a sentence only restates schedule/location details already shown on the card.
+ * @param {string} sentence
+ */
+function isDatePlaceFiller(sentence) {
+  const s = String(sentence || '').trim();
+  if (!s) return true;
+  if (isScheduleLine(s)) return true;
+  return /^(it\s+(is|meets|starts|runs|happens|takes place)|this\s+event\s+(is|meets|starts|runs|happens|takes place)|meets\s+at|located\s+at|open\s+(until|from)|starting\s+at|runs\s+from|doors\s+open)\b/i.test(
+    s,
+  );
+}
+
+/**
+ * Up to two real descriptive English sentences, stripping pure date/time/venue filler.
+ * @param {object} _ev
  * @param {string} notes
  */
-function blurbFromNotes(ev, notes) {
+function blurbFromNotes(_ev, notes) {
   const clean = decodeText(notes)
     .replace(/^Eventbrite\s*-\s*/i, '')
     .replace(/Find event and ticket information\.?$/i, '')
     .replace(/Get your tickets on \w+ now!?/i, '')
     .trim();
-  const ready = twoEnglishSentences(clean);
-  if (ready && !isScheduleLine(ready)) return ready;
-  const parts = sentenceParts(clean).filter((part) => !isScheduleLine(part) && !looksSpanish(part));
-  if (parts.length && parts[0].length > 40) {
-    const second = fallbackBlurb(ev).split(/(?<=[.!?])\s+/).slice(1).join(' ').trim();
-    return `${finishSentence(parts[0])} ${second || 'See the event page for the time and how to get in.'}`;
+  const parts = sentenceParts(clean).filter((part) => !isDatePlaceFiller(part) && !looksSpanish(part));
+  if (parts.length >= 2) {
+    return `${finishSentence(parts[0])} ${finishSentence(parts[1])}`;
+  }
+  if (parts.length === 1 && parts[0].length > 40) {
+    return finishSentence(parts[0]);
   }
   return '';
 }
@@ -590,18 +596,18 @@ async function fillEventBlurbs(events) {
   const facts = ask.map((ev) => ({
     id: String(ev.id || ''),
     title: decodeText(ev.title).slice(0, 160),
-    place: decodeText(ev.venue || ev.location || ev.city || '').slice(0, 120),
-    when: String(ev.start || '').slice(0, 10),
     price: decodeText(ev.priceLabel || '').slice(0, 40),
-    notes: decodeText(ev.description || '').slice(0, 420),
+    notes: decodeText(ev.pageNotes || ev.description || '').slice(0, 420),
   }));
   const ai = await openRouterChatJson(
     process.env,
     [
       {
         role: 'system',
-        content: `Write exactly two English sentences about each event.
-Use only the facts given. Translate Spanish into English. Do not invent performers, prices, or times.
+        content: `Write 1 to 2 concise English sentences explaining what each event actually is (the vibe, music, lineup, activities, or what to expect).
+Strict rules:
+- Do NOT mention the date, day of the week, start or end time, venue name, street address, or neighborhood — those are already displayed on the card.
+- Use only the facts given. Translate Spanish into English. Do not invent performers, prices, or details.
 Reply JSON only: {"items":[{"id":"...","blurb":"Sentence one. Sentence two."}]}`,
       },
       { role: 'user', content: JSON.stringify({ events: facts }) },
@@ -612,7 +618,11 @@ Reply JSON only: {"items":[{"id":"...","blurb":"Sentence one. Sentence two."}]}`
   /** @type {Map<string, string>} */
   const byId = new Map(items.map((row) => [String(row?.id || ''), String(row?.blurb || '')]));
   for (const ev of ask) {
-    ev.blurb = twoEnglishSentences(byId.get(String(ev.id)) || '') || fallbackBlurb(ev);
+    const raw = decodeText(byId.get(String(ev.id)) || '');
+    const parts = sentenceParts(raw).filter((part) => !isDatePlaceFiller(part) && !looksSpanish(part));
+    ev.blurb = parts.length
+      ? parts.slice(0, 2).map(finishSentence).join(' ')
+      : fallbackBlurb(ev);
   }
 }
 

@@ -8,7 +8,7 @@ import {
 
 const MOBILE_TAB_KEY = 'dashbirdMobileTab';
 /** Bump when any mobile panel module changes (cache-bust dynamic imports). */
-const MOBILE_PANELS_V = 'now-robot-1';
+const MOBILE_PANELS_V = 'tickets-20261218';
 function phoneDeviceBindUrl() {
   let did = '';
   try { did = String(localStorage.getItem('dashbird_did') || '').trim(); } catch { /* ignore */ }
@@ -271,17 +271,20 @@ export function mountMobileShell(mounts = {}) {
     eventsMounted = true;
     eventsRoot.replaceChildren();
     const tripHost = document.createElement('section');
-    tripHost.className = 'trip-panel-host';
+    tripHost.className = 'mobile-events__section-card mobile-events__section-card--trip trip-panel-host';
+    const homeCard = document.createElement('section');
+    homeCard.className = 'mobile-events__section-card mobile-events__section-card--home';
     const homeLabel = document.createElement('h2');
     homeLabel.className = 'trip-panel__home-label';
     homeLabel.textContent = 'Home';
     const eventsHost = document.createElement('div');
-    eventsRoot.append(tripHost, homeLabel, eventsHost);
+    homeCard.append(homeLabel, eventsHost);
+    eventsRoot.append(tripHost, homeCard);
     const eventsModuleUrl = new URL(`./events-finder-mobile.js?v=${MOBILE_PANELS_V}`, import.meta.url).href;
     try {
       const [{ mountEventsFinderMobile }, { mountTripPanel }] = await Promise.all([
         import(eventsModuleUrl),
-        import('./trip-panel.js?v=trip-purple-2'),
+        import(`./trip-panel.js?v=${MOBILE_PANELS_V}`),
       ]);
       mountTripPanel(tripHost, { showHeading: true });
       mountEventsFinderMobile(eventsHost);

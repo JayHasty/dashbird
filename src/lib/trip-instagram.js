@@ -49,7 +49,7 @@ Return JSON ONLY in this exact format:
       "city": "City name",
       "price": "e.g. Free, $15, Cover $10, or null",
       "url": "ticket or info URL if explicitly shown, else null",
-      "summary": "1-2 concise English sentences describing what it is (music, artist, vibe, hours)",
+      "summary": "1-2 concise English sentences describing what it is (music, artist, vibe, activities, age/dress rules). Do NOT repeat the date, day of week, start/end time, venue name, address, or neighborhood — those are already in the structured fields.",
       "confidence": 0.0
     }
   ]
