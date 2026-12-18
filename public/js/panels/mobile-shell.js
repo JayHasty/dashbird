@@ -8,7 +8,7 @@ import {
 
 const MOBILE_TAB_KEY = 'dashbirdMobileTab';
 /** Bump when any mobile panel module changes (cache-bust dynamic imports). */
-const MOBILE_PANELS_V = 'events-no-jobs-20261217';
+const MOBILE_PANELS_V = 'library-fill-20261218';
 function phoneDeviceBindUrl() {
   let did = '';
   try { did = String(localStorage.getItem('dashbird_did') || '').trim(); } catch { /* ignore */ }
@@ -339,23 +339,26 @@ export function mountMobileShell(mounts = {}) {
     toolsBtn.className = 'mobile-shell__library-switch-btn';
     toolsBtn.textContent = 'Tools';
     switcher.append(videosBtn, toolsBtn);
+    const videosWrap = document.createElement('div');
+    videosWrap.className = 'mobile-shell__library-frame';
     const videosPane = document.createElement('iframe');
-    videosPane.className = 'mobile-shell__library-frame';
+    videosPane.className = 'mobile-shell__library-frame-iframe';
     videosPane.title = 'Video library';
     videosPane.src = '/library/';
+    videosWrap.append(videosPane);
     const toolsPane = document.createElement('div');
     toolsPane.className = 'mobile-shell__library-tools';
     toolsPane.hidden = true;
-    libraryRoot.append(switcher, videosPane, toolsPane);
+    libraryRoot.append(switcher, videosWrap, toolsPane);
     let toolsReady = false;
     videosBtn.addEventListener('click', () => {
-      videosPane.hidden = false;
+      videosWrap.hidden = false;
       toolsPane.hidden = true;
       videosBtn.classList.add('mobile-shell__library-switch-btn--on');
       toolsBtn.classList.remove('mobile-shell__library-switch-btn--on');
     });
     toolsBtn.addEventListener('click', async () => {
-      videosPane.hidden = true;
+      videosWrap.hidden = true;
       toolsPane.hidden = false;
       toolsBtn.classList.add('mobile-shell__library-switch-btn--on');
       videosBtn.classList.remove('mobile-shell__library-switch-btn--on');

@@ -82,7 +82,7 @@
             document.documentElement.classList.add('dashbird-view-mobile');
             var mobileModulePreloads = [
               '/js/panels/events-filter-ui.js?v=big-events-filter-1',
-              '/js/panels/events-finder-mobile.js?v=events-no-jobs-20261217',
+              '/js/panels/events-finder-mobile.js?v=library-fill-20261218',
             ];
             for (var mi = 0; mi < mobileModulePreloads.length; mi++) {
               var mpl = document.createElement('link');
@@ -121,7 +121,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=manual-event-20261216a" />
+    <link rel="stylesheet" href="/styles.css?v=library-fill-20261218" />
     <!-- Instant search: no modules — Enter opens a new tab before app.js loads. -->
     <script>
       window.__dashbirdSearch = (function () {
@@ -869,6 +869,6 @@
       </section>
     </div>
     </div>
-    <script type="module" src="/js/app.js?v=events-no-jobs-20261217"></script>
+    <script type="module" src="/js/app.js?v=library-fill-20261218"></script>
   </body>
 </html>

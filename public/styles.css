@@ -7888,6 +7888,7 @@ html.dashbird-view-mobile .page-view--mobile:not([hidden]) {
 
 .mobile-shell__library-switch {
   display: flex;
+  flex: 0 0 auto;
   gap: 0.4rem;
   padding: 0.45rem 0.75rem;
 }
@@ -7907,12 +7908,40 @@ html.dashbird-view-mobile .page-view--mobile:not([hidden]) {
   background: rgba(126, 200, 255, 0.16);
 }
 
+/* The pane's display:flex would otherwise beat [hidden] and leave Library on screen.
+   The iframe is absolutely filled: a flex child iframe stays at the browser default
+   (~150px) on phones, which clips the folders and leaves the rest of the screen empty. */
+#mount-mobile-library {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+#mount-mobile-library[hidden] {
+  display: none !important;
+}
+
 .mobile-shell__library-frame {
+  position: relative;
   flex: 1 1 auto;
   width: 100%;
   min-height: 0;
+}
+
+.mobile-shell__library-frame[hidden] {
+  display: none !important;
+}
+
+.mobile-shell__library-frame-iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   border: 0;
-  background: transparent;
+  background: #0a1018;
 }
 
 .mobile-shell__library-tools {
