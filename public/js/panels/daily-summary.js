@@ -463,6 +463,10 @@ function openPreferenceFeedbackModal(root, item, vibe, onSaved, showStatus) {
       );
       saveSection = vibe === 'down' ? 'prefer_less' : clampSeeMoreSection(j.section);
       if (!userEditedLine) lineArea.value = String(j.proposedLines || j.append || '').trim();
+      if (j.llmError) {
+        msg.hidden = false;
+        msg.textContent = 'The free model did not answer, so this line is the backup. Edit it before saving.';
+      }
     } catch (suggestErr) {
       if (!userEditedLine) {
         lineArea.value =

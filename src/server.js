@@ -71,6 +71,7 @@ import { startSuperbloomAgent } from './lib/superbloom-agent.js';
 import { warmGoogleCalendarCache } from './lib/google-calendar-ical.js';
 import { startCalendarPresenceIndexScheduler } from './lib/calendar-presence-index.js';
 import { syncManualCalendarEventsToCatalog } from './lib/manual-calendar-events.js';
+import manualCalendarEventsRouter from './routes/manual-calendar-events.js';
 import { resolveDashboardWeatherLatLon } from './lib/hero-weather-location.js';
 import toolLibraryRouter from './routes/tool-library.js';
 import localNewsRouter from './routes/local-news.js';
@@ -218,6 +219,7 @@ app.use('/api/events-finder/telegram', eventsFinderTelegramRouter);
 app.use('/api/events-finder/signal', eventsFinderSignalRouter);
 app.use('/api/events-finder/big-events', eventsFinderBigEventsRouter);
 app.use('/api/events-finder/notable', eventsFinderNotableRouter);
+app.use('/api/manual-calendar-events', manualCalendarEventsRouter);
 app.use('/api/gmail-daily-summary', gmailWeeklySummaryRouter);
 app.use('/api/gmail-weekly-summary', gmailWeeklySummaryRouter); // legacy alias
 app.use('/api/network', networkRouter);

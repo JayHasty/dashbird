@@ -18,10 +18,15 @@
     "plra.io",
     "wannaketchup.com",
     "bonobonetwork.com",
+    "bonobofest.com",
+    "partiq.co",
+    "app.partiq.co",
     "take3presents.com"
   ],
   "notes": {
     "withjoy.com": "Wedding invitation / RSVP sites; dates often only on the linked page.",
-    "fuckupnights.com": "Fuckup Nights series; city editions + newsletter promos."
+    "fuckupnights.com": "Fuckup Nights series; city editions + newsletter promos.",
+    "bonobofest.com": "Bonobofest festival site. Announcement mail often links here instead of stating the dates.",
+    "partiq.co": "Bonobo Network ticket pages (app.partiq.co/party/\u2026)."
   }
 }

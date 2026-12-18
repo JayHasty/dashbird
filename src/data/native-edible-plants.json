@@ -30,6 +30,18 @@
           "peakDescription": "Wild berries; timing varies with summer heat",
           "refUrl": "https://calscape.org/rubus-ursinus-(california-blackberry)",
           "humanEdible": true
+        },
+        {
+          "label": "California bay nut (Umbellularia californica)",
+          "activeMonths": [
+            9,
+            10,
+            11,
+            12
+          ],
+          "peakDescription": "Olive-like fruit drops late September through December; peak October–November. The roasted kernel tastes like dark chocolate and coffee.",
+          "refUrl": "https://baynature.org/magazine/fall2016/taste-bay-laurel/",
+          "humanEdible": true
         }
       ]
     },

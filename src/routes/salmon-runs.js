@@ -36,14 +36,31 @@ router.get('/', async (req, res) => {
           )
         : [];
 
-    const maxRows = debug ? 36 : 8;
+    const inMonth = events.filter((e) => e.inMonth);
+    const pool = inMonth.length ? inMonth : debug ? events : [];
+    const names = [];
+    const seen = new Set();
+    for (const e of pool) {
+      const name = String(e.siteName || '').replace(/\s+/g, ' ').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      names.push(name);
+    }
+    const ref = pool.find((e) => typeof e.refUrl === 'string' && /^https?:\/\//i.test(e.refUrl.trim()));
+    /** One strip row: a single salmon icon, every in-season location in the subtext. */
     /** @type {Array<{ earthType: string, label: string, detailLine: string, forecastUrl?: string }>} */
-    const items = events.slice(0, maxRows).map((e) => ({
-      earthType: e.inMonth ? 'salmon_run' : 'salmon_run_offseason',
-      label: 'Salmon',
-      detailLine: String(e.siteName || '').replace(/\s+/g, ' ').trim() || '—',
-      forecastUrl: e.refUrl || undefined,
-    }));
+    const items = names.length
+      ? [
+          {
+            earthType: inMonth.length ? 'salmon_run' : 'salmon_run_offseason',
+            label: 'Salmon',
+            detailLine: names.join(' · '),
+            forecastUrl: ref?.refUrl?.trim() || undefined,
+          },
+        ]
+      : [];
 
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.json({

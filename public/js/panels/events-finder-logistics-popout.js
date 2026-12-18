@@ -481,6 +481,12 @@ function renderRegionRail(rail, data, deps) {
   const impactItems = Array.isArray(brief?.items)
     ? brief.items.filter((it) => impactCats.has(String(it.category || '')))
     : [];
+  if (brief?.error) {
+    const err = document.createElement('p');
+    err.className = 'events-finder__logistics-brief-summary';
+    err.textContent = `The free model did not write this brief (${brief.error}).`;
+    evMount.append(err);
+  }
   if (brief?.summary && impactItems.length) {
     const sum = document.createElement('p');
     sum.className = 'events-finder__logistics-brief-summary';

@@ -344,6 +344,10 @@ async function openFeedbackSheet(scrollEl, item, vibe, showStatus) {
     if (!r.ok || j.ok === false) throw new Error(j.error || 'suggest_failed');
     saveSection = vibe === 'down' ? 'prefer_less' : clampSeeMoreSection(j.section);
     if (!userEditedLine) lineArea.value = String(j.proposedLines || j.append || '').trim();
+    if (j.llmError) {
+      msg.hidden = false;
+      msg.textContent = 'The free model did not answer, so this line is the backup. Edit it before saving.';
+    }
   } catch (e) {
     if (!userEditedLine) {
       lineArea.value =

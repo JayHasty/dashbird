@@ -808,6 +808,13 @@ export function buildMergedContact(keep, drop, opts = {}) {
       needsReview: Boolean(keep.enrichment?.needsReview || drop.enrichment?.needsReview),
       lastMode: preferStr(keep.enrichment?.lastMode, drop.enrichment?.lastMode) || null,
     },
+    reviewStar: keep.reviewStar === true || drop.reviewStar === true,
+    reviewStarReason:
+      preferStr(
+        keep.reviewStar === true ? keep.reviewStarReason : '',
+        drop.reviewStar === true ? drop.reviewStarReason : '',
+        500,
+      ) || null,
     intakeReviewed: keep.intakeReviewed !== false && drop.intakeReviewed !== false,
     createdAt: keep.createdAt || drop.createdAt,
     updatedAt: new Date().toISOString(),

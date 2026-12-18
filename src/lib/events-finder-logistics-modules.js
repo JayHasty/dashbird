@@ -443,6 +443,7 @@ async function researchModule(opts, env = process.env) {
   );
 
   if (!ai.ok || !ai.parsed || typeof ai.parsed !== 'object') {
+    console.warn(`[events] logistics model failed (${ai.error || 'summarize_failed'})`);
     return {
       ...base,
       sources: collected.slice(0, 6).map((c) => ({ title: c.title, url: c.url })),

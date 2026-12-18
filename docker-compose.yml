@@ -68,7 +68,7 @@ services:
   vikunja:
     image: vikunja/vikunja:latest
     ports:
-      - "0.0.0.0:${VIKUNJA_HOST_PORT:-3456}:3456"
+      - "${VIKUNJA_BIND_ADDR:-0.0.0.0}:${VIKUNJA_HOST_PORT:-3456}:3456"
     environment:
       VIKUNJA_SERVICE_PUBLICURL: ${VIKUNJA_SERVICE_PUBLICURL:-http://192.168.5.2:3456/}
       VIKUNJA_SERVICE_JWTSECRET: ${VIKUNJA_SERVICE_SECRET:-changeme-set-in-env}

@@ -52,6 +52,7 @@ import {
   loadGoogleCalendarOccupancyKeys,
 } from '../lib/events-finder-calendar-occupancy.js';
 import { annotateAnthropicEmployeeEvents } from '../lib/events-finder-anthropic.js';
+import { repairAnnouncementEventDates } from '../../public/js/lib/event-announcement-repair.js';
 import {
   buildSkippedEventsIndex,
   deleteEventsFinderMatchingSkipped,
@@ -74,6 +75,7 @@ import {
 } from '../lib/events-finder-conference-watchlist.js';
 import { isTelegramIntakeEvent } from '../lib/events-finder-telegram.js';
 import { isSignalIntakeEvent } from '../lib/events-finder-signal-message.js';
+import { isManualCalendarEvent } from '../lib/manual-calendar-events.js';
 
 const router = Router();
 
@@ -582,8 +584,12 @@ router.get('/', async (req, res) => {
 
     let raw;
     try {
-      raw = annotateAnthropicEmployeeEvents(listEventsFinderEvents({ env: process.env }));
-      if (!raw.length && batch.length) raw = annotateAnthropicEmployeeEvents(batch);
+      raw = repairAnnouncementEventDates(
+        annotateAnthropicEmployeeEvents(listEventsFinderEvents({ env: process.env })),
+      );
+      if (!raw.length && batch.length) {
+        raw = repairAnnouncementEventDates(annotateAnthropicEmployeeEvents(batch));
+      }
     } catch (listErr) {
       console.warn('[events-finder] sqlite list failed:', listErr?.message || listErr);
       raw = batch;
@@ -644,7 +650,10 @@ router.get('/', async (req, res) => {
         && !event?.venue
         && event?.lat == null
         && event?.lon == null;
-      const dateOnlyIntake = directIntake || gmailDateHeuristic || gmailInboxArrival;
+      // Hand-added events skip geo / attendance / earliest-time gates so a
+      // title + start still appears. Skip, taste, and date filters still apply.
+      const manualIntake = isManualCalendarEvent(event);
+      const dateOnlyIntake = directIntake || manualIntake || gmailDateHeuristic || gmailInboxArrival;
 
       if (!directIntake) {
         // Skipped events never enter the main feed — regardless of filter/taste changes.

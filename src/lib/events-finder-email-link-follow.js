@@ -11,6 +11,7 @@ import {
   sourceKeyForEmailPlatform,
   hostnameFromHref,
 } from './events-finder-email-platforms.js';
+import { isVideoHost, placeBesideFestivalDate } from '../../public/js/lib/event-announcement-repair.js';
 
 const SKIP_HOST_RE =
   /(?:^|\.)(?:google(?:apis)?|gstatic|facebook\.com|fbcdn\.net|instagram\.com|twitter\.com|x\.com|linkedin\.com|cdn\.|doubleclick|googletagmanager|fonts\.|list-manage\.com)/i;
@@ -117,10 +118,28 @@ export function eventNeedsLinkFollow(event) {
   const missingStart = !event?.start || !Number.isFinite(Date.parse(event.start));
   const missingPlace = !event?.venue && !event?.city;
   const via = String(event?.raw?.via || '');
+  const startFrom = String(event?.raw?.startFrom || '');
   const thin =
     via === 'subject_heuristic'
     || String(event?.url || '').includes('mail.google.com');
-  return missingStart || (thin && missingPlace);
+  const video = isVideoHost(event?.url);
+  const announcing = /^announcing\b/i.test(String(event?.title || event?.raw?.subject || ''));
+  const saleDay = startFrom === 'sale_date' || via === 'sale_date';
+  const alreadyFollowed = String(event?.raw?.enrich || '') === 'link_follow';
+  const followable = [
+    ...(Array.isArray(event?.raw?.followUrls) ? event.raw.followUrls : []),
+    ...(Array.isArray(event?.raw?.urls) ? event.raw.urls : []),
+    event?.url,
+  ].some((href) => {
+    const u = String(href || '');
+    return u && !u.includes('mail.google.com') && !isVideoHost(u);
+  });
+  if (missingStart) return true;
+  if (thin && missingPlace) return true;
+  // A followed page that already supplied a non-video start should stick.
+  if (alreadyFollowed && !video && !saleDay) return false;
+  if ((video || announcing || saleDay) && followable && !event?.end) return true;
+  return false;
 }
 
 /**
@@ -164,14 +183,16 @@ export function scrapeWithJoyDateIso(html, guessStartIso) {
  * Parse loose dates from raw HTML when JSON-LD is absent (WithJoy-style).
  * @param {string} html
  * @param {(blob: string) => string | null} guessStartIso
- * @returns {{ start: string | null, title: string | null, venue: string | null, city: string | null }}
+ * @param {(blob: string) => { start?: string | null, end?: string | null } | null} [guessSpan]
+ * @returns {{ start: string | null, end: string | null, title: string | null, venue: string | null, city: string | null }}
  */
-export function scrapeLooseEventFields(html, guessStartIso) {
+export function scrapeLooseEventFields(html, guessStartIso, guessSpan) {
   const titleMatch = String(html || '').match(/<title[^>]*>([^<]+)<\/title>/i);
   let title = titleMatch
     ? titleMatch[1]
       .replace(/&#x27;/gi, "'")
       .replace(/&amp;/g, '&')
+      .replace(/&mdash;/gi, '—')
       .replace(/\s*[|\-–].*$/, '')
       .trim()
       .slice(0, 500)
@@ -183,20 +204,55 @@ export function scrapeLooseEventFields(html, guessStartIso) {
     .replace(/&nbsp;/g, ' ')
     .replace(/&#x27;/gi, "'")
     .replace(/&amp;/g, '&')
+    .replace(/&mdash;/gi, '—')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 12000);
-  let start = typeof guessStartIso === 'function' ? guessStartIso(text) : null;
+  const span = typeof guessSpan === 'function' ? guessSpan(text) : null;
+  let start = span?.start || (typeof guessStartIso === 'function' ? guessStartIso(text) : null);
+  let end = span?.end || null;
   if (!start) start = scrapeWithJoyDateIso(html, guessStartIso);
+  const beside = placeBesideFestivalDate(text);
   const venue =
-    text.match(/\b(?:at|venue)[:\s]+([A-Z][^.]{3,80})/)?.[1]?.trim()?.slice(0, 200)
+    beside?.venue
+    || text.match(/\b(?:at|venue)[:\s]+([A-Z][^.]{3,80})/)?.[1]?.trim()?.slice(0, 200)
     || null;
   const city =
-    text.match(
+    beside?.city
+    || text.match(
       /\b(San Francisco|Oakland|Berkeley|Emeryville|Alameda|Los Angeles|New York|Brooklyn|Seattle|Portland|Chicago|Austin)\b/i,
-    )?.[1] || null;
-  if (title && /^(home|joy|with joy|welcome|you.?ve got a card)$/i.test(title)) title = null;
-  return { start, title, venue, city };
+    )?.[1]
+    || null;
+  if (
+    title
+    && /^(home|joy|with joy|welcome|play|discover and thrive|tickets(?: and lodging)?|you.?ve got a card)$/i.test(title)
+  ) {
+    title = null;
+  }
+  return { start, end, title, venue, city };
+}
+
+/**
+ * Same-host /tickets page when the landing page has dates but no place.
+ * @param {string} pageUrl
+ * @param {string} html
+ * @returns {string | null}
+ */
+function sameHostTicketsUrl(pageUrl, html) {
+  try {
+    const base = new URL(pageUrl);
+    const re = /href=["']([^"']+)["']/gi;
+    let match;
+    while ((match = re.exec(String(html || '')))) {
+      const abs = new URL(match[1], base);
+      if (abs.hostname !== base.hostname) continue;
+      if (!/\/tickets\/?$/i.test(abs.pathname)) continue;
+      return abs.href.split('#')[0];
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
 }
 
 /**
@@ -206,6 +262,7 @@ export function scrapeLooseEventFields(html, guessStartIso) {
  *   timeoutMs?: number,
  *   maxFetches?: number,
  *   guessStartIso?: (blob: string) => string | null,
+ *   guessSpan?: (blob: string) => { start?: string | null, end?: string | null } | null,
  * }} [opts]
  * @returns {Promise<object[]>}
  */
@@ -216,6 +273,7 @@ export async function enrichEventsByFollowingLinks(events, opts = {}) {
   const timeoutMs = Math.min(Math.max(Number(opts.timeoutMs) || 12000, 2000), 20000);
   const maxFetches = Math.min(Math.max(Number(opts.maxFetches) || 16, 1), 24);
   const guessStartIso = opts.guessStartIso;
+  const guessSpan = opts.guessSpan;
 
   const { fetchNormalizedEventFromUrl, parsePublicEventHtml, fetchHtml } = await import(
     './events-finder-public-pages.js'
@@ -245,6 +303,8 @@ export async function enrichEventsByFollowingLinks(events, opts = {}) {
       return null;
     }
     let page = null;
+    let html = '';
+    let finalUrl = safe;
     try {
       page = await fetchNormalizedEventFromUrl(safe, source, timeoutMs);
     } catch {
@@ -254,19 +314,21 @@ export async function enrichEventsByFollowingLinks(events, opts = {}) {
       try {
         const raw = await fetchHtml(safe, timeoutMs);
         if (raw.ok && raw.html) {
-          const parsed = parsePublicEventHtml(raw.html, source, raw.finalUrl || safe);
+          html = raw.html;
+          finalUrl = raw.finalUrl || safe;
+          const parsed = parsePublicEventHtml(raw.html, source, finalUrl);
           const withStart = parsed.find((e) => e?.start);
           if (withStart) page = withStart;
           else {
-            const loose = scrapeLooseEventFields(raw.html, guessStartIso);
+            const loose = scrapeLooseEventFields(raw.html, guessStartIso, guessSpan);
             if (loose.start || loose.title) {
               page = {
                 title: loose.title,
                 start: loose.start,
-                end: null,
+                end: loose.end || null,
                 venue: loose.venue,
                 city: loose.city,
-                url: raw.finalUrl || safe,
+                url: finalUrl,
                 source,
                 raw: { via: 'loose_html_scrape' },
               };
@@ -275,6 +337,21 @@ export async function enrichEventsByFollowingLinks(events, opts = {}) {
         }
       } catch {
         /* ignore */
+      }
+    }
+    if (page?.start && !page.venue && html) {
+      const tickets = sameHostTicketsUrl(finalUrl, html);
+      if (tickets && tickets.split('#')[0].toLowerCase() !== key) {
+        const ticketPage = await load(tickets, source);
+        if (ticketPage) {
+          page = {
+            ...page,
+            end: page.end || ticketPage.end || null,
+            venue: page.venue || ticketPage.venue || null,
+            city: page.city || ticketPage.city || null,
+            title: page.title || ticketPage.title || null,
+          };
+        }
       }
     }
     pageCache.set(key, page);
@@ -348,6 +425,10 @@ export async function enrichEventsByFollowingLinks(events, opts = {}) {
               resolvedUrl: page.url || href,
               followedHost: hostnameFromHref(href),
               schema: page.raw?.schema ?? ev.raw?.schema ?? null,
+              startFrom: page.start ? null : (ev.raw?.startFrom || null),
+              via: page.start && (ev.raw?.via === 'sale_date' || ev.raw?.startFrom === 'sale_date')
+                ? 'link_follow'
+                : ev.raw?.via,
             },
           };
 

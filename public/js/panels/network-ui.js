@@ -35,8 +35,12 @@ import {
   takeNetworkPrefetch,
   warmNetworkPages,
 } from '../lib/network-prefetch.js';
-import { mountNetworkManageTable } from './network-manage-table.js?v=family-type-1';
-import { openPickContactDialog } from '../lib/network-add-contacts-dialog.js?v=pick-contact-1';
+import { mountNetworkManageTable } from './network-manage-table.js?v=review-star-20261216';
+import { mountReviewStar } from '../lib/network-review-star.js';
+import {
+  openCreateContactDialog,
+  openPickContactDialog,
+} from '../lib/network-add-contacts-dialog.js?v=contact-ingest-20261217a';
 import {
   fetchHowWeMetSuggestion,
   howWeMetStatusBit,
@@ -1110,6 +1114,7 @@ export function mountNetworkUi(root) {
           syncPeopleSubView();
           selectContact(id, { force: true });
         },
+        onClearReviewStar: (id) => clearReviewStar(id),
         onContactsUpdated: (updated) => {
           for (const u of updated) {
             const idx = contacts.findIndex((x) => x.id === u.id);
@@ -1181,8 +1186,9 @@ export function mountNetworkUi(root) {
 
   function filteredByPeopleFilters(list = contacts) {
     return list.filter((c) => {
-      // New Telegram intakes stay visible until reviewed, regardless of filters.
+      // New Telegram intakes and temporary review stars stay visible until cleared.
       if (c.intakeReviewed === false) return true;
+      if (c.reviewStar === true) return true;
       if (peopleFilters.kinds.length) {
         const kinds = Array.isArray(c.kinds) ? c.kinds.map((k) => String(k).toLowerCase()) : [];
         const want = peopleFilters.kinds.map((k) => k.toLowerCase());
@@ -1269,6 +1275,9 @@ export function mountNetworkUi(root) {
         const bAt = String(b.createdAt || '');
         if (aAt !== bAt) return bAt.localeCompare(aAt);
       }
+      const aStar = a.reviewStar === true;
+      const bStar = b.reviewStar === true;
+      if (aStar !== bStar) return aStar ? -1 : 1;
       const aReview = Boolean(a.enrichment?.needsReview);
       const bReview = Boolean(b.enrichment?.needsReview);
       if (aReview !== bReview) return aReview ? -1 : 1;
@@ -1962,13 +1971,17 @@ export function mountNetworkUi(root) {
         nick.textContent = c.nickname;
         name.append(document.createTextNode(' '), nick);
       }
+      mountReviewStar(name, c, () => clearReviewStar(c.id));
       const sub = document.createElement('div');
       sub.className = 'network-crm__row-sub muted';
       const bits = [kindsLabel(c), c.networkCircles].filter(Boolean);
       sub.textContent = bits.join(' · ');
       meta.append(name, sub);
       li.append(check, avWrap, meta);
-      li.addEventListener('click', () => selectContact(c.id));
+      li.addEventListener('click', (e) => {
+        if (e.target instanceof Element && e.target.closest('.network-review-star')) return;
+        selectContact(c.id);
+      });
       li.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -2064,6 +2077,59 @@ export function mountNetworkUi(root) {
     detail.innerHTML = '<p class="muted">Select a person</p>';
     groupsUiApi?.setDetailPaneHidden?.(false);
     syncTabs();
+  }
+
+  /**
+   * @param {HTMLElement} heading
+   * @param {object} person
+   */
+  function fillPersonHeading(heading, person) {
+    heading.replaceChildren();
+    heading.append(document.createTextNode(person.displayName || 'Untitled'));
+    if (person.nickname) {
+      const nick = document.createElement('span');
+      nick.className = 'network-crm__detail-nick muted';
+      nick.textContent = person.nickname;
+      heading.append(document.createTextNode(' '), nick);
+    }
+    mountReviewStar(heading, person, () => clearReviewStar(person.id));
+  }
+
+  /**
+   * Clear the temporary review star. Leaves notes and biography alone.
+   * @param {string} contactId
+   */
+  function clearReviewStar(contactId) {
+    const idx = contacts.findIndex((x) => x.id === contactId);
+    if (idx < 0 || contacts[idx]?.reviewStar !== true) return null;
+    const prevReason = contacts[idx].reviewStarReason || null;
+    const next = { ...contacts[idx], reviewStar: false, reviewStarReason: null };
+    contacts[idx] = next;
+    renderList();
+    if (selectedId === contactId && !detailDirty) {
+      renderDetail(next);
+    } else if (selectedId === contactId) {
+      const heading = detail.querySelector('.network-crm__detail-name');
+      heading?.querySelector(':scope > .network-review-star')?.remove();
+      heading?.classList.remove('network-review-star-host');
+    }
+    void fetch(`/api/network/contacts/${encodeURIComponent(contactId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reviewStar: false, reviewStarReason: null }),
+    })
+      .then(async (r) => {
+        const j = await r.json().catch(() => ({}));
+        const i = contacts.findIndex((x) => x.id === contactId);
+        if (!r.ok || j.ok === false) {
+          if (i >= 0) contacts[i] = { ...contacts[i], reviewStar: true, reviewStarReason: prevReason };
+        } else if (j?.contact && i >= 0) {
+          contacts[i] = j.contact;
+        }
+        if (i >= 0) renderList();
+      })
+      .catch(() => {});
+    return next;
   }
 
   function acknowledgeEnrichNeedsReview(contactId, opts = {}) {
@@ -2322,13 +2388,7 @@ export function mountNetworkUi(root) {
     const titles = document.createElement('div');
     const h = document.createElement('h3');
     h.className = 'network-crm__detail-name';
-    h.textContent = current.displayName || 'Untitled';
-    if (current.nickname) {
-      const nick = document.createElement('span');
-      nick.className = 'network-crm__detail-nick muted';
-      nick.textContent = current.nickname;
-      h.append(document.createTextNode(' '), nick);
-    }
+    fillPersonHeading(h, current);
     titles.append(h);
     head.append(titles);
 
@@ -3121,7 +3181,9 @@ export function mountNetworkUi(root) {
               ? 'No shared emails to summarize'
               : err === 'openrouter_not_configured'
                 ? 'OpenRouter not configured'
-                : err === 'no_email_or_name'
+                : err.includes('openrouter_http_429')
+                  ? 'The free model is busy. Try again in a minute.'
+                  : err === 'no_email_or_name'
                   ? 'Add an email or name first'
                   : `Summary failed (${err})`;
           showStatus(friendly, true);
@@ -3600,14 +3662,7 @@ export function mountNetworkUi(root) {
             return;
           }
 
-          h.replaceChildren();
-          h.append(document.createTextNode(saved.displayName || 'Untitled'));
-          if (saved.nickname) {
-            const nick = document.createElement('span');
-            nick.className = 'network-crm__detail-nick muted';
-            nick.textContent = saved.nickname;
-            h.append(document.createTextNode(' '), nick);
-          }
+          fillPersonHeading(h, saved);
           const confSaved =
             typeof saved.enrichment?.confidence === 'number'
               ? ` · confidence ${Math.round(saved.enrichment.confidence * 100)}%`
@@ -6082,13 +6137,16 @@ export function mountNetworkUi(root) {
   });
 
   addBtn.addEventListener('click', async () => {
-    const displayName = prompt('New contact name?');
-    if (!displayName?.trim()) return;
+    const draft = await openCreateContactDialog({ relationshipOptions });
+    if (!draft?.displayName) return;
     showStatus('Creating…');
     try {
-      const met = await fetchHowWeMetSuggestion();
-      const body = { displayName: displayName.trim(), kinds: ['friend'] };
-      if (met?.howWeMet) body.howWeMet = met.howWeMet;
+      let met = null;
+      const body = { ...draft, source: 'manual' };
+      if (!String(body.howWeMet || '').trim()) {
+        met = await fetchHowWeMetSuggestion();
+        if (met?.howWeMet) body.howWeMet = met.howWeMet;
+      }
       const r = await fetch('/api/network/contacts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

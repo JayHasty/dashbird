@@ -1,11 +1,11 @@
 /**
- * JSON chat helper. Calls the Anthropic account (Claude Haiku) and parses one object.
- * The export name stays so existing callers keep working.
+ * JSON chat helper. Calls the OpenRouter free-model chain and parses one object.
  */
-import { anthropicChat } from './anthropic-chat.js';
-
-/** @type {number} */
-let rateLimitUntilMs = 0;
+import {
+  bumpFreeModelRateLimit,
+  freeModelChat,
+  freeModelRateLimitUntilMs,
+} from './free-model-chat.js';
 
 /**
  * @param {unknown} content
@@ -14,19 +14,25 @@ function extractJsonObject(content) {
   const raw = String(content || '').trim();
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    const direct = JSON.parse(raw);
+    if (direct && typeof direct === 'object') return direct;
   } catch {
-    const start = raw.indexOf('{');
-    const end = raw.lastIndexOf('}');
-    if (start >= 0 && end > start) {
+    /* try a nested object */
+  }
+  let end = raw.length;
+  while (end > 0) {
+    end = raw.lastIndexOf('}', end - 1);
+    if (end < 0) return null;
+    for (let start = raw.lastIndexOf('{', end); start >= 0; start = raw.lastIndexOf('{', start - 1)) {
       try {
-        return JSON.parse(raw.slice(start, end + 1));
+        const parsed = JSON.parse(raw.slice(start, end + 1));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
       } catch {
-        return null;
+        /* keep scanning */
       }
     }
-    return null;
   }
+  return null;
 }
 
 /**
@@ -53,37 +59,34 @@ export function openRouterShouldRetryStatus(status) {
  * }} [opts]
  */
 export async function openRouterChatJson(env, messages, opts = {}) {
-  if (!opts.ignoreRateLimit && Date.now() < rateLimitUntilMs) {
-    return { ok: false, error: 'anthropic_http_429' };
-  }
-  const chat = await anthropicChat(env, messages, {
+  const chat = await freeModelChat(env, messages, {
     maxTokens: opts.maxTokens,
     timeoutMs: opts.timeoutMs,
     temperature: 0.2,
+    xTitle: opts.xTitle,
+    ignoreRateLimit: opts.ignoreRateLimit === true,
+    json: true,
+    models: opts.models,
   });
   if (!chat.ok) {
-    if (chat.detail) console.warn(`[anthropic] ${chat.error}: ${chat.detail}`);
-    if (chat.error === 'anthropic_http_429') {
-      rateLimitUntilMs = Date.now() + 60_000;
-    }
     return { ok: false, error: chat.error };
   }
   const parsed = extractJsonObject(chat.content);
-  if (!parsed || typeof parsed !== 'object') return { ok: false, error: 'parse_failed' };
-  rateLimitUntilMs = 0;
+  if (!parsed || typeof parsed !== 'object') {
+    console.warn(`[free-model] ${chat.model || 'model'} JSON parse failed`);
+    return { ok: false, error: 'parse_failed' };
+  }
   return { ok: true, parsed, model: chat.model };
 }
 
 /** @returns {number} */
 export function openRouterRateLimitUntilMs() {
-  return rateLimitUntilMs;
+  return freeModelRateLimitUntilMs();
 }
 
 /**
  * @param {number} untilMs
  */
 export function bumpOpenRouterRateLimit(untilMs) {
-  if (Number.isFinite(untilMs) && untilMs > rateLimitUntilMs) {
-    rateLimitUntilMs = untilMs;
-  }
+  bumpFreeModelRateLimit(untilMs);
 }

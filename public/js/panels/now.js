@@ -881,7 +881,10 @@ export function mountNow(root, opts = {}) {
       };
     }
     const ready = inbox.find((item) => item.status === 'ready');
-    if (ready) return { kind: 'ready', item: ready, text: readyLine(ready) };
+    if (ready) {
+      const extra = ready.error ? ' The free model did not finish, so this is the backup draft.' : '';
+      return { kind: 'ready', item: ready, text: `${readyLine(ready)}${extra}` };
+    }
     const waiting = firstApproval();
     if (waiting) {
       return {

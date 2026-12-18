@@ -636,6 +636,9 @@ export function normalizeContact(raw) {
     enrichment: normalizeEnrichment(raw.enrichment),
     // Telegram intakes start unreviewed; everything else defaults reviewed.
     intakeReviewed: raw.intakeReviewed === false ? false : true,
+    // Temporary name star for Jay to confirm a person. Not a favorite.
+    reviewStar: raw.reviewStar === true,
+    reviewStarReason: raw.reviewStar === true ? (cleanStr(raw.reviewStarReason, 500) || null) : null,
     createdAt: cleanStr(raw.createdAt, 64) || now,
     updatedAt: cleanStr(raw.updatedAt, 64) || now,
     source,

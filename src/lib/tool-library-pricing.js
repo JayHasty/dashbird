@@ -770,8 +770,8 @@ async function fetchPricingViaOpenRouter(toolName, context = {}) {
   if (!provider || provider === 'none') return null;
   if (provider !== 'anthropic' && provider !== 'openrouter') return null;
 
-  const { anthropicChat } = await import('./anthropic-chat.js');
-  const chat = await anthropicChat(
+  const { freeModelChat } = await import('./free-model-chat.js');
+  const chat = await freeModelChat(
     process.env,
     [
       {
@@ -796,12 +796,27 @@ async function fetchPricingViaOpenRouter(toolName, context = {}) {
           .join('\n'),
       },
     ],
-    { maxTokens: 512, temperature: 0.1, timeoutMs: 30_000 },
+    { maxTokens: 512, temperature: 0.1, timeoutMs: 30_000, json: true, xTitle: 'dashbird-tool-library' },
   );
-  if (!chat.ok) return null;
+  if (!chat.ok) {
+    console.warn(`[tool-library] pricing model failed (${chat.error || 'pricing_failed'})`);
+    return null;
+  }
   const content = chat.content;
   if (!content.trim()) return null;
-  const parsed = JSON.parse(content);
+  let parsed;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    const start = content.indexOf('{');
+    const end = content.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    try {
+      parsed = JSON.parse(content.slice(start, end + 1));
+    } catch {
+      return null;
+    }
+  }
   const pricing = normalizePricing(parsed);
   return isUnknownPricing(pricing) ? null : pricing;
 }

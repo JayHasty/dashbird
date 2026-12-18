@@ -7,6 +7,8 @@ export function wildFoodTypeSubtitleFromLabel(label) {
   const s = String(label || '').toLowerCase();
   if (!s.trim()) return 'Wild food';
 
+  // Roasted kernel of the California bay fruit; foragers describe it as chocolate and coffee.
+  if (/(california bay nut|umbellularia|\bbay nuts?\b)/.test(s)) return 'Chocolate-tasting nut';
   if (/(mushroom|fungus|truffle|bolete|chanterelle)/.test(s)) return 'Mushrooms';
   if (/(walnut|acorn|chestnut|hickory|hazelnut|pecan)\b/.test(s) || /\bnut\b/.test(s)) return 'Nuts';
   if (/(prickly pear|cactus|saguaro|opuntia)/.test(s)) return 'Cactus fruit';

@@ -2,7 +2,7 @@
  * Generate short "why this matters in the world" blurbs for Local News cards (OpenRouter).
  */
 import { loadLocalNewsRelevance, upsertLocalNewsRelevance } from './local-news-relevance-store.js';
-import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
+import { freeModelChat, freeModelConfigured } from './free-model-chat.js';
 
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 const BATCH_SIZE = 6;
@@ -36,7 +36,7 @@ let tickInFlight = false;
  */
 export function localNewsRelevanceEnabled(env = process.env) {
   return String(env.LOCAL_NEWS_RELEVANCE ?? '1').trim() !== '0'
-    && Boolean(anthropicApiKey(env));
+    && freeModelConfigured(env);
 }
 
 /**
@@ -86,18 +86,18 @@ function compactArticle(article) {
  * @param {NodeJS.ProcessEnv} [env]
  */
 async function generateRelevanceBatch(articles, env = process.env) {
-  if (!anthropicApiKey(env)) return { ok: false, error: 'anthropic_not_configured' };
+  if (!freeModelConfigured(env)) return { ok: false, error: 'openrouter_not_configured' };
 
   const payload = articles.map(compactArticle).filter((a) => a.id && a.title);
   if (!payload.length) return { ok: true, rows: {} };
 
-  const chat = await anthropicChat(
+  const chat = await freeModelChat(
     env,
     [
       { role: 'system', content: SYSTEM },
       { role: 'user', content: JSON.stringify({ articles: payload }) },
     ],
-    { maxTokens: 1400, temperature: 0.3, timeoutMs: 45_000 },
+    { maxTokens: 1400, temperature: 0.3, timeoutMs: 45_000, json: true, xTitle: 'dashbird-local-news' },
   );
   if (!chat.ok) return { ok: false, error: chat.error };
   const parsed = extractJsonObject(chat.content);
@@ -157,6 +157,7 @@ export async function ensureRelevanceForArticles(articles, env = process.env) {
   if (!missing.length) return withCached;
 
   const r = await generateRelevanceBatch(missing, env);
+  if (!r.ok) console.warn(`[local-news] relevance model failed (${r.error || 'relevance_failed'})`);
   if (r.ok && r.rows && Object.keys(r.rows).length) {
     await upsertLocalNewsRelevance(r.rows, env);
     withCached = await attachRelevanceToArticles(withCached, env);
@@ -193,6 +194,8 @@ export function queueRelevanceGeneration(articles, env = process.env) {
           const r = await generateRelevanceBatch(batch, env);
           if (r.ok && r.rows && Object.keys(r.rows).length) {
             await upsertLocalNewsRelevance(r.rows, env);
+          } else if (!r.ok) {
+            console.warn(`[local-news] relevance model failed (${r.error || 'relevance_failed'})`);
           }
         } finally {
           for (const a of batch) inFlightIds.delete(String(a.id));

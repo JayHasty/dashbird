@@ -280,6 +280,7 @@ Feed: ${String(article?.feedTitle || '').trim() || '(unknown)'}`,
   );
 
   if (!res.ok || !res.parsed) {
+    console.warn(`[local-news] preference model failed (${res.error || 'preference_failed'}); using the backup concepts`);
     return heuristicConcepts(article, vibe);
   }
   const concepts = (Array.isArray(res.parsed.concepts) ? res.parsed.concepts : [])
@@ -372,6 +373,7 @@ Recent thumbs DOWN:\n${recentDown.map((e) => `- ${e.title} | ${e.concepts.join('
   );
 
   if (!res.ok || !res.parsed) {
+    console.warn(`[local-news] taste summary model failed (${res.error || 'commonality_failed'}); using saved concepts`);
     const more = [...new Set(recentUp.flatMap((e) => e.concepts))].slice(0, 12);
     const less = [...new Set(recentDown.flatMap((e) => e.concepts))].slice(0, 12);
     meta.commonalities = { more, less, updatedAt: new Date().toISOString() };

@@ -15,6 +15,8 @@ import { beginWaitCursor, endWaitCursor } from '../lib/wait-cursor.js';
 import { createPolygonWeatherIcon } from './weather-polygon.js';
 import { openPlanningLogisticsPopout as openPlanningLogisticsPopoutImpl } from './events-finder-logistics-popout.js';
 import { formatEventCardWhen } from '../lib/event-card-when.js';
+import { repairAnnouncementEventDates } from '../lib/event-announcement-repair.js?v=bonobofest-detail-3';
+import { buildEventDetailBody } from '../lib/event-detail-body.js?v=bonobofest-detail-3';
 
 const SHOW_SKIPPED_KEY = 'dashbird.events.showSkipped';
 const FILTER_AUTOSAVE_MS = 650;
@@ -4310,14 +4312,9 @@ export function mountEventsFinder(root) {
 
     const head = document.createElement('div');
     head.className = 'events-finder__card-head';
-    const title = document.createElement(eventUrl ? 'a' : 'div');
+    const title = document.createElement('div');
     title.className = 'events-finder__card-title';
     title.textContent = ev.title || 'Untitled event';
-    if (eventUrl && title instanceof HTMLAnchorElement) {
-      title.href = eventUrl;
-      title.target = '_blank';
-      title.rel = 'noopener noreferrer';
-    }
 
     const eventId = String(ev.id || '').trim();
     const isFav = Boolean(eventId && taste?.favoriteEventIds?.includes(eventId));
@@ -4531,13 +4528,22 @@ export function mountEventsFinder(root) {
       card.append(eb);
     }
 
-    if (eventUrl) {
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('a, button, label, input')) return;
-        window.open(eventUrl, '_blank', 'noopener,noreferrer');
-      });
-    }
+    card.addEventListener('click', (e) => {
+      if (e.target instanceof Element && e.target.closest('a, button, label, input, textarea')) return;
+      openEventDetail(ev);
+    });
     return card;
+  }
+
+  /**
+   * Card tap opens this sheet. External pages are real anchors inside it.
+   * @param {object} ev
+   */
+  function openEventDetail(ev) {
+    openConferencePopout({
+      title: String(ev?.title || 'Event'),
+      body: buildEventDetailBody(ev),
+    });
   }
 
   /**
@@ -4644,7 +4650,20 @@ export function mountEventsFinder(root) {
       return selected.has(eventCityLabel(ev).toLowerCase());
     }
 
-    const rawEvents = Array.isArray(data.events) ? data.events : [];
+    const repairedPool = repairAnnouncementEventDates([
+      ...(Array.isArray(data.events) ? data.events : []),
+      ...(Array.isArray(data.skippedEvents) ? data.skippedEvents : []),
+      ...(Array.isArray(taste?.skippedEvents) ? taste.skippedEvents : []),
+    ]);
+    const repairedById = new Map(
+      repairedPool.map((ev) => [String(ev?.id || ''), ev]),
+    );
+    const rawEvents = (Array.isArray(data.events) ? data.events : []).map(
+      (ev) => repairedById.get(String(ev?.id || '')) || ev,
+    );
+    const repairedSkipped = (Array.isArray(data.skippedEvents) ? data.skippedEvents : []).map(
+      (ev) => repairedById.get(String(ev?.id || '')) || ev,
+    );
     /** @type {Set<string>} */
     const payloadDays = new Set();
     for (const ev of rawEvents) {
@@ -4695,7 +4714,7 @@ export function mountEventsFinder(root) {
         ];
         return !eventMatchesSkippedLocal(ev, skippedPool);
       });
-    const skippedList = (Array.isArray(data.skippedEvents) ? data.skippedEvents : [])
+    const skippedList = repairedSkipped
       .filter(passesCity)
       .filter(passesDateTime)
       .slice()

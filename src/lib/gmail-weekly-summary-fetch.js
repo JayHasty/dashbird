@@ -18,8 +18,8 @@ import { cleanEmailPlainText } from './email-plain-text.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..', '..');
 
-/** Rolling catch-up window (matches Daily Summary retention). */
-const DEFAULT_DAYS = 10;
+/** How far back a scan searches. Digest items still stay for 10 days once found. */
+const DEFAULT_DAYS = 2;
 const DEFAULT_MAX_PER_MAILBOX = 40;
 const DEFAULT_CACHE_MS = 30 * 60 * 1000;
 const TEXT_CAP = 2_500;
@@ -74,7 +74,9 @@ export function gmailWeeklySummaryQuery(env = process.env) {
   ]);
   if (override) return override;
   const days = gmailWeeklySummaryDays(env);
-  return `newer_than:${days}d`;
+  // Spam and Trash are already excluded by Gmail. Archive does not drop a message
+  // from this search, so Promotions and Social are excluded here.
+  return `newer_than:${days}d -category:promotions -category:social`;
 }
 
 /**

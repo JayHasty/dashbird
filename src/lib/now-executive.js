@@ -427,8 +427,12 @@ export async function runApprovedSteps(env = process.env, only = {}) {
         if (only.stepId && step.id !== only.stepId) continue;
         if (step.who !== 'agent' || step.approval !== 'approved' || step.done) continue;
         const result = await produceStepResult(step, parent, env);
-        if (!result) continue;
-        step.result = result.slice(0, 800);
+        if (!result.ok) {
+          step.result = result.text.slice(0, 800);
+          changed += 1;
+          continue;
+        }
+        step.result = result.text.slice(0, 800);
         step.done = true;
         step.approval = 'done';
         changed += 1;
@@ -451,9 +455,9 @@ async function produceStepResult(step, parent, env) {
     const { searchNowMail } = await import('./now-ingest.js');
     const hits = await searchNowMail(query, env);
     if (hits.length) {
-      return hits.slice(0, 3).map((hit) => `${hit.subject || 'Mail'}: ${hit.snippet}`).join(' ');
+      return { ok: true, text: hits.slice(0, 3).map((hit) => `${hit.subject || 'Mail'}: ${hit.snippet}`).join(' ') };
     }
-    return 'I searched mail and did not find a matching thread.';
+    return { ok: true, text: 'I searched mail and did not find a matching thread.' };
   }
   const model = await openRouterChatJson(
     env,
@@ -475,8 +479,10 @@ async function produceStepResult(step, parent, env) {
     { xTitle: 'dashbird-now', maxTokens: 700, timeoutMs: 45_000 },
   );
   const result = String(model.parsed?.result || '').trim();
-  if (model.ok && result) return result;
-  return '';
+  if (model.ok && result) return { ok: true, text: result };
+  const code = model.error || 'empty_completion';
+  console.warn(`[now-executive] step model failed (${code})`);
+  return { ok: false, text: `The free model did not finish this step (${code}). It will stay here so you can run it again.` };
 }
 
 /**
@@ -505,7 +511,7 @@ export async function runNowExecutive(env = process.env) {
     const plan = planNowImport(fresh, state.parents);
     const modelPlan = fresh.length ? await planWithModel(fresh, state.parents, env) : null;
     const used = modelPlan || plan;
-    summary.model = modelPlan ? 'model' : 'rules';
+    summary.model = modelPlan ? 'model' : (fresh.length ? 'rules-after-model-failure' : 'rules');
     summary.brief = used.brief || plan.brief;
 
     for (const raw of used.create || []) {
@@ -592,7 +598,10 @@ async function planWithModel(tasks, parents, env) {
     ],
     { xTitle: 'dashbird-now', maxTokens: 2500, timeoutMs: 50_000 },
   );
-  if (!model.ok || !model.parsed) return null;
+  if (!model.ok || !model.parsed) {
+    console.warn(`[now-executive] plan model failed (${model.error || 'plan_failed'}); using the backup grouping`);
+    return null;
+  }
   const built = modelPlanToImport(model.parsed, tasks, parents);
   return built;
 }

@@ -1,8 +1,10 @@
 /**
  * Daily Summary — LLM intent triage before digest synthesis.
  * Classifies each intake message (action / waiting / money / scheduling / fyi / event / noise)
- * and gates what enters the digest prompt. Heuristic fallback when OpenRouter fails.
+ * and gates what enters the digest prompt. Calls the free-model chain when
+ * OPENROUTER_API_KEY is set; heuristic fallback when the key is missing or the chain fails.
  */
+import { freeModelConfigured } from './free-model-chat.js';
 import { openRouterChatJson } from './openrouter-chat-json.js';
 import { noReplyNoiseReason, parseGuideSections } from './gmail-daily-summary-guide-match.js';
 import { loadRecentThumbsDownExamples } from './gmail-daily-summary-guide-feedback.js';
@@ -105,7 +107,7 @@ export function messageShouldEnterDigest(triage) {
 }
 
 /**
- * Offline / fallback classify when OpenRouter is unavailable.
+ * Offline / fallback classify when Anthropic is unavailable.
  * Conservative: pass-through as action unless clear noise/event.
  * @param {{ subject?: string, from?: string, snippet?: string, text?: string }} msg
  */
@@ -255,7 +257,7 @@ export function triageMessageKey(msg) {
 }
 
 /**
- * Build a digest JSON object from triaged mail without calling OpenRouter.
+ * Build a digest JSON object from triaged mail without calling Anthropic.
  * `mapSynthItems` still fills company and drops events/OTP.
  * @param {Array<object>} messages
  * @param {Map<string, { category?: string, importance?: number, why?: string }>} [byId]
@@ -360,12 +362,37 @@ export async function loadTriageFeedbackExamples(guideMarkdown, env = process.en
 }
 
 /**
+ * Clear junk the free filter may settle without a model: blocked senders,
+ * verification codes, shipping updates, and obvious newsletters. Anything else
+ * (including a soft ask with no stock phrase) still goes to Claude once.
+ * @param {{ subject?: string, from?: string, snippet?: string, text?: string }} msg
+ * @returns {{ category: TriageCategory, importance: number, why: string } | null}
+ */
+export function settledNoiseTriage(msg) {
+  const h = heuristicTriageMessage(msg);
+  return h.category === 'noise' ? h : null;
+}
+
+/**
+ * @param {{ category?: string, importance?: number, why?: string }} row
+ * @returns {{ category: TriageCategory, importance: number, why: string }}
+ */
+function storedTriageRow(row) {
+  return {
+    category: normalizeTriageCategory(row?.category),
+    importance: normalizeImportance(row?.importance),
+    why: String(row?.why || '').trim().slice(0, 200),
+  };
+}
+
+/**
  * @param {Array<object>} messages
  * @param {{
  *   guideMarkdown?: string,
  *   env?: NodeJS.ProcessEnv,
  *   ignoreRateLimit?: boolean,
  *   heuristicOnly?: boolean,
+ *   priorById?: Map<string, { category?: string, importance?: number, why?: string }>,
  * }} [opts]
  */
 export async function classifyGmailDailySummaryMessages(messages, opts = {}) {
@@ -373,99 +400,125 @@ export async function classifyGmailDailySummaryMessages(messages, opts = {}) {
   const env = opts.env || process.env;
   const guideMarkdown = String(opts.guideMarkdown || '');
   const examples = await loadTriageFeedbackExamples(guideMarkdown, env);
+  const prior = opts.priorById instanceof Map ? opts.priorById : new Map();
+
+  /** @type {Map<string, { category: TriageCategory, importance: number, why: string }>} */
+  const byId = new Map();
+  /** @type {Array<{ key: string, category: TriageCategory, importance: number, why: string }>} */
+  const fresh = [];
+  /** @type {object[]} */
+  const pending = [];
+  let fromCache = 0;
 
   if (!list.length) {
     return {
       ok: true,
       via: 'empty',
-      byId: new Map(),
+      byId,
       kept: [],
       dropped: [],
       model: null,
       error: null,
-    };
-  }
-
-  if (opts.heuristicOnly) {
-    /** @type {Map<string, { category: TriageCategory, importance: number, why: string }>} */
-    const byId = new Map();
-    for (const msg of list) {
-      const key = triageMessageKey(msg);
-      const h = heuristicTriageMessage(msg);
-      byId.set(key, h);
-    }
-    const kept = filterMessagesForDigest(list, byId);
-    return {
-      ok: true,
-      via: 'heuristic',
-      byId,
-      kept,
-      dropped: list.filter((m) => !kept.includes(m)),
-      model: null,
-      error: null,
       examples,
+      fresh,
+      fromCache,
+      modelMessageCount: 0,
+      modelOk: true,
+      needsModelSynth: false,
     };
   }
 
-  /** @type {Map<string, { category: TriageCategory, importance: number, why: string }>} */
-  const byId = new Map();
+  for (const msg of list) {
+    const key = triageMessageKey(msg);
+    const cached = key ? prior.get(key) : null;
+    if (cached?.category) {
+      byId.set(key, storedTriageRow(cached));
+      fromCache += 1;
+      continue;
+    }
+    const noise = settledNoiseTriage(msg);
+    if (noise && key) {
+      byId.set(key, noise);
+      fresh.push({ key, ...noise });
+      continue;
+    }
+    pending.push(msg);
+  }
+
+  const useModel = !opts.heuristicOnly && freeModelConfigured(env) && pending.length > 0;
   /** @type {string[]} */
   const modelsUsed = [];
   let lastError = null;
   let anyOk = false;
 
-  for (let start = 0; start < list.length; start += BATCH_SIZE) {
-    const batch = list.slice(start, start + BATCH_SIZE);
-    const chat = await openRouterChatJson(
-      env,
-      [
-        { role: 'system', content: buildTriageSystemPrompt(guideMarkdown, examples) },
-        { role: 'user', content: buildTriageUserPrompt(batch) },
-      ],
-      {
-        ignoreRateLimit: opts.ignoreRateLimit === true,
-        xTitle: 'dashbird-daily-summary-triage',
-        maxTokens: 3500,
-        timeoutMs: 90_000,
-      },
-    );
-    if (!chat.ok) {
-      lastError = chat.error || 'triage_failed';
-      for (const msg of batch) {
-        const key = triageMessageKey(msg);
-        if (!byId.has(key)) {
+  if (!useModel) {
+    for (const msg of pending) {
+      const key = triageMessageKey(msg);
+      if (!key || byId.has(key)) continue;
+      const h = heuristicTriageMessage(msg);
+      byId.set(key, h);
+    }
+  } else {
+    for (let start = 0; start < pending.length; start += BATCH_SIZE) {
+      const batch = pending.slice(start, start + BATCH_SIZE);
+      const chat = await openRouterChatJson(
+        env,
+        [
+          { role: 'system', content: buildTriageSystemPrompt(guideMarkdown, examples) },
+          { role: 'user', content: buildTriageUserPrompt(batch) },
+        ],
+        {
+          ignoreRateLimit: opts.ignoreRateLimit === true,
+          xTitle: 'dashbird-daily-summary-triage',
+          maxTokens: 3500,
+          timeoutMs: 90_000,
+        },
+      );
+      if (!chat.ok) {
+        lastError = chat.error || 'triage_failed';
+        console.warn(`[daily-summary] triage model failed (${lastError}); that batch used the backup sort`);
+        for (const msg of batch) {
+          const key = triageMessageKey(msg);
+          if (!key || byId.has(key)) continue;
           const h = heuristicTriageMessage(msg);
+          // Not stored in `fresh`: the next scan retries the model.
           byId.set(key, { ...h, why: `${h.why} (triage fallback)` });
         }
+        continue;
       }
-      continue;
-    }
-    anyOk = true;
-    if (chat.model) modelsUsed.push(chat.model);
-    const mapped = mapTriageParsedToById(chat.parsed, batch);
-    for (const [k, v] of mapped) byId.set(k, v);
-  }
-
-  // Ensure every message classified.
-  for (const msg of list) {
-    const key = triageMessageKey(msg);
-    if (!byId.has(key)) {
-      const h = heuristicTriageMessage(msg);
-      byId.set(key, { ...h, why: `${h.why} (missing fill)` });
+      anyOk = true;
+      if (chat.model) modelsUsed.push(chat.model);
+      const mapped = mapTriageParsedToById(chat.parsed, batch);
+      for (const msg of batch) {
+        const key = triageMessageKey(msg);
+        const row = key ? mapped.get(key) : null;
+        if (!key || !row) continue;
+        byId.set(key, row);
+        fresh.push({ key, ...row });
+      }
     }
   }
 
   const kept = filterMessagesForDigest(list, byId);
+  const needsModelSynth = fresh.some((row) => messageShouldEnterDigest(row));
+  const via = !useModel
+    ? (fromCache && !pending.length ? 'cache' : 'heuristic')
+    : (anyOk ? (lastError ? 'mixed' : 'llm') : 'heuristic');
   return {
-    ok: anyOk || Boolean(lastError),
-    via: anyOk ? (lastError ? 'mixed' : 'llm') : 'heuristic',
+    ok: !useModel || anyOk || Boolean(lastError),
+    via,
     byId,
     kept,
     dropped: list.filter((m) => !kept.includes(m)),
     model: modelsUsed[0] || null,
     models: [...new Set(modelsUsed)],
-    error: anyOk ? null : lastError,
+    error: lastError,
     examples,
+    fresh,
+    fromCache,
+    modelMessageCount: useModel ? pending.length : 0,
+    modelOk: !useModel || anyOk,
+    needsModelSynth,
   };
 }
 

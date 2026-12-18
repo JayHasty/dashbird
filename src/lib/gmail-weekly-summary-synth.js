@@ -1,16 +1,21 @@
 /**
  * Synthesize a Daily Summary digest + action items.
- * Uses OpenRouter when a key is set (unless GMAIL_DAILY_SUMMARY_LLM=0);
- * otherwise heuristic triage + digest. Cadence: bootstrap, then every 30 minutes.
+ * Uses the OpenRouter free-model chain unless GMAIL_DAILY_SUMMARY_LLM=0
+ * or OPENROUTER_API_KEY is missing; otherwise heuristic triage + digest.
+ * Cadence: bootstrap, then every 30 minutes.
  */
 import { loadGmailDailySummaryGuide } from './gmail-daily-summary-guide-store.js';
-import { anthropicApiKey } from './anthropic-chat.js';
+import { freeModelConfigured, freeModelFailureText } from './free-model-chat.js';
 import { presentEmailText } from './email-plain-text.js';
 import {
   classifyGmailDailySummaryMessages,
   heuristicSynthParsed,
   triageMetaFromResult,
 } from './gmail-daily-summary-triage.js';
+import {
+  loadDailySummaryTriageCache,
+  saveDailySummaryTriageCache,
+} from './gmail-daily-summary-triage-cache.js';
 import {
   bumpOpenRouterRateLimit,
   openRouterChatJson,
@@ -23,6 +28,7 @@ import {
 import {
   itemFingerprint,
   keepNewestSourceOnly,
+  GMAIL_DAILY_SUMMARY_MAX_AGE_DAYS,
   loadGmailWeeklySummary,
   mergeSynthesizedDigest,
   reconcileDigestClosedTombstones,
@@ -75,21 +81,15 @@ function envFirst(env, keys) {
 }
 
 /**
- * @param {NodeJS.ProcessEnv} [env]
- */
-function openRouterKey(env = process.env) {
-  return anthropicApiKey(env);
-}
-
-/**
  * Daily Summary can run without a model (heuristic triage + digest).
- * Set GMAIL_DAILY_SUMMARY_LLM=0 to never send mail to Anthropic.
+ * Set GMAIL_DAILY_SUMMARY_LLM=0 to never send mail to a model.
+ * A missing OPENROUTER_API_KEY also stays on the heuristic — it is not a model success.
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function dailySummaryLlmEnabled(env = process.env) {
   const raw = envFirst(env, ['GMAIL_DAILY_SUMMARY_LLM', 'GMAIL_DAILY_SUMMARY_AI']).toLowerCase();
   if (raw === '0' || raw === 'off' || raw === 'false' || raw === 'heuristic') return false;
-  return Boolean(openRouterKey(env));
+  return freeModelConfigured(env);
 }
 
 /**
@@ -479,15 +479,54 @@ export async function runGmailWeeklySummaryScan(env = process.env, opts = {}) {
       return { ok: true, fromCache: false, digest, mailMeta: mail, reason };
     }
 
-    // Intent triage gates noise/events out of the digest prompt (heuristics fill if LLM fails).
+    // Obvious junk is settled locally. Everything else is classified once and
+    // remembered, so a later scan does not pay for the same message again.
+    const priorTriage = await loadDailySummaryTriageCache(env);
     const triage = await classifyGmailDailySummaryMessages(mail.messages, {
       guideMarkdown: guide,
       env,
       ignoreRateLimit: reason === 'manual',
       heuristicOnly: !llm,
+      priorById: priorTriage,
     });
+    if (triage.fresh?.length) {
+      await saveDailySummaryTriageCache(triage.fresh, env);
+    }
     const triageMeta = triageMetaFromResult(triage);
     const digestMessages = Array.isArray(triage.kept) ? triage.kept : mail.messages;
+
+    if (llm && triage.modelOk && !triage.needsModelSynth) {
+      const prev = await loadGmailWeeklySummary(env);
+      const digest = await saveGmailWeeklySummary(
+        {
+          ...prev,
+          lastScanAt: new Date().toISOString(),
+          lastScanYmd: scanYmd,
+          triageMeta,
+          lastError: triage.error ? freeModelFailureText(triage.error) : null,
+        },
+        env,
+      );
+      return {
+        ok: true,
+        fromCache: false,
+        digest,
+        synthVia: 'unchanged',
+        triageModel: triage.model,
+        triageVia: triage.via,
+        reason,
+        mailMeta: {
+          messageCount: mail.messages.length,
+          triageKept: digestMessages.length,
+          triageDropped: Array.isArray(triage.dropped) ? triage.dropped.length : 0,
+          modelMessages: triage.modelMessageCount || 0,
+          fromCache: mail.fromCache,
+          stale: mail.stale,
+          errors: mail.errors,
+        },
+        triageMeta,
+      };
+    }
     const feedbackExamples = Array.isArray(triage.examples) ? triage.examples : [];
 
     if (!digestMessages.length) {
@@ -499,7 +538,7 @@ export async function runGmailWeeklySummaryScan(env = process.env, opts = {}) {
           windowDays: mail.days || gmailWeeklySummaryDays(env),
           lastScanYmd: scanYmd,
           items: [],
-          lastError: null,
+          lastError: triage.error ? freeModelFailureText(triage.error) : null,
           triageMeta,
         },
         { guideMarkdown: guide },
@@ -527,6 +566,7 @@ export async function runGmailWeeklySummaryScan(env = process.env, opts = {}) {
     let parsed = null;
     let model = null;
     let synthVia = 'heuristic';
+    let modelProblem = triage.error || null;
     if (llm) {
       const chat = await openRouterChatJson(
         env,
@@ -544,8 +584,9 @@ export async function runGmailWeeklySummaryScan(env = process.env, opts = {}) {
         model = chat.model;
         synthVia = 'llm';
       } else {
+        modelProblem = chat.error || modelProblem || 'synth_failed';
         console.warn(
-          `[daily-summary] OpenRouter synth failed (${chat.error || 'synth_failed'}); using heuristic digest`,
+          `[daily-summary] model synth failed (${modelProblem}); using heuristic digest`,
         );
       }
     }
@@ -568,7 +609,7 @@ export async function runGmailWeeklySummaryScan(env = process.env, opts = {}) {
         windowDays: mail.days || gmailWeeklySummaryDays(env),
         lastScanYmd: scanYmd,
         items,
-        lastError: null,
+        lastError: llm && modelProblem ? freeModelFailureText(modelProblem) : null,
         triageMeta,
       },
       { guideMarkdown: guide },
@@ -664,7 +705,7 @@ export async function bootstrapGmailWeeklySummaryIfNeeded(env = process.env) {
     if (result.ok) {
       lastScanDoneAtMs = Date.now();
     } else {
-      // Soft failure (e.g. OpenRouter 429) — retry after long backoff.
+      // Soft failure (e.g. Anthropic 429) — retry after long backoff.
       bootstrapStarted = false;
       if (String(result.error || '').includes('429')) {
         bumpOpenRouterRateLimit(Date.now() + BOOTSTRAP_RETRY_MS);
@@ -697,7 +738,7 @@ export function startGmailWeeklySummaryScheduler(env = process.env) {
   const intervalMs = gmailDailySummaryIntervalMs(env);
   const intervalMin = Math.round(intervalMs / 60_000);
   console.log(
-    `[daily-summary] schedule: every ${intervalMin} min (+ one-time bootstrap; rolling ${10} day window; pin keeps items)`,
+    `[daily-summary] schedule: every ${intervalMin} min (new mail within that interval; search ${gmailWeeklySummaryDays(env)}d; items stay ${GMAIL_DAILY_SUMMARY_MAX_AGE_DAYS}d unless pinned)`,
   );
 
   // Seed last scan time from disk so restart does not immediately re-scan.

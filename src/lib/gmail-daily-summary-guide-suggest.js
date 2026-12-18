@@ -1,5 +1,7 @@
 /**
  * Thoughtful 👍/👎 guide proposals — pattern rules, not one-off mail quotes.
+ * Calls the free-model chain when OPENROUTER_API_KEY is set (unless GMAIL_DAILY_SUMMARY_LLM is off).
+ * A missing key returns the heuristic proposal and is not a successful model call.
  */
 import {
   GUIDE_SECTION_KEYS,
@@ -7,6 +9,7 @@ import {
   loadGmailDailySummaryGuide,
   vibeDefaultSection,
 } from './gmail-daily-summary-guide-store.js';
+import { dailySummaryLlmEnabled } from './gmail-weekly-summary-synth.js';
 import { openRouterChatJson } from './openrouter-chat-json.js';
 
 /** @typedef {'show_these' | 'soft_skip' | 'never_show' | 'prefer_more' | 'prefer_less'} GuideSectionKey */
@@ -234,7 +237,7 @@ export async function suggestGuidePreference(item, vibe, env = process.env, opts
   const guide = await loadGmailDailySummaryGuide(env);
   const fallback = suggestGuidePreferenceFallback(item, feedback);
 
-  if (opts.skipLlm) {
+  if (opts.skipLlm || !dailySummaryLlmEnabled(env)) {
     const section = feedback === 'down' ? 'prefer_less' : fallback.section;
     return {
       ok: true,

@@ -20,6 +20,7 @@ import {
   extractFollowableUrls,
   enrichEventsByFollowingLinks,
 } from './events-finder-email-link-follow.js';
+import { placeBesideFestivalDate } from '../../public/js/lib/event-announcement-repair.js';
 import {
   expandRecurringAndRelativeDates,
 } from './events-finder-recurring-dates.js';
@@ -278,7 +279,7 @@ const PERSONAL_MAIL_HOSTS = new Set([
  * Bonobo / Plura / WannaKetchup: community + ticket hosts that land in Intake Gmail.
  */
 const PLATFORM_HOST_RE =
-  /(?:https?:\/\/)?(?:(?:[a-z0-9-]+)\.)?secretparty\.io(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:(?:[a-z0-9-]+)\.)?(?:partiful\.com|lu\.ma|luma\.com|eventbrite\.com|meetup\.com|withjoy\.com|fuckupnights\.com)(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:www\.)?facebook\.com\/(?:events\/[^\s"'<>)\]]+|[^/\s"'<>)\]]+\/(?:upcoming_hosted_events|past_hosted_events|events)|groups\/[^/\s"'<>)\]]+\/events)[^\s"'<>)\]]*|(?:https?:\/\/)?(?:www\.)?take3presents\.com(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?mailchi\.mp\/(?:take3presents|bonobonetwork|fuckupnights)(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:(?:www|community|en)\.)?(?:bonobonetwork|fuckupnights)\.com(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:(?:[a-z0-9-]+)\.)?plra\.io(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:www\.)?wannaketchup\.com(?:\/[^\s"'<>)\]]*)?/gi;
+  /(?:https?:\/\/)?(?:(?:[a-z0-9-]+)\.)?secretparty\.io(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:(?:[a-z0-9-]+)\.)?(?:partiful\.com|lu\.ma|luma\.com|eventbrite\.com|meetup\.com|withjoy\.com|fuckupnights\.com)(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:www\.)?facebook\.com\/(?:events\/[^\s"'<>)\]]+|[^/\s"'<>)\]]+\/(?:upcoming_hosted_events|past_hosted_events|events)|groups\/[^/\s"'<>)\]]+\/events)[^\s"'<>)\]]*|(?:https?:\/\/)?(?:www\.)?take3presents\.com(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?mailchi\.mp\/(?:take3presents|bonobonetwork|fuckupnights)(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:(?:www|community|en)\.)?(?:bonobonetwork|fuckupnights)\.com(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:(?:[a-z0-9-]+)\.)?plra\.io(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:www\.)?wannaketchup\.com(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:www\.)?bonobofest\.com(?:\/[^\s"'<>)\]]*)?|(?:https?:\/\/)?(?:(?:[a-z0-9-]+)\.)?partiq\.co(?:\/[^\s"'<>)\]]*)?/gi;
 
 const GMAIL_FETCH_UA =
   'Mozilla/5.0 (compatible; DashbirdEvents/1.0; +https://github.com/local/dashbird)';
@@ -805,6 +806,10 @@ export function platformUrlScore(href) {
     const u = new URL(href);
     const host = u.hostname.replace(/^www\./, '').toLowerCase();
     const path = u.pathname || '/';
+    // Learned whitelist used to score YouTube /watch above the real event page.
+    if (/(?:^|\.)(?:youtube(?:-nocookie)?\.com|youtu\.be|vimeo\.com|tiktok\.com)$/.test(host)) {
+      return 1;
+    }
     if (host === 'eventbrite.com' || host.endsWith('.eventbrite.com')) {
       if (/\/e\/[a-z0-9-]+-\d+/i.test(path)) return 100;
       if (host.startsWith('clicks.')) return 60;
@@ -842,6 +847,13 @@ export function platformUrlScore(href) {
       if (path === '/' || path === '' || path === '/apply') return 15;
       if (path.startsWith('/events')) return 55;
       return 40;
+    }
+    if (host === 'bonobofest.com' || host.endsWith('.bonobofest.com')) {
+      if (/\/tickets|\/faq|\/accessibility/i.test(path)) return 94;
+      return path === '/' || path === '' ? 88 : 90;
+    }
+    if (host === 'partiq.co' || host.endsWith('.partiq.co')) {
+      return /\/party\//i.test(path) ? 96 : 40;
     }
     if (host === 'withjoy.com' || host.endsWith('.withjoy.com')) {
       if (/\/assets\/|\.(?:woff2?|ttf|otf|eot|png|jpe?g|gif|svg|css|js)(?:$|\?)/i.test(path)) {
@@ -1069,6 +1081,8 @@ export function sourceFromPlatformUrls(urls, fallback = 'gmail') {
       if (host === 'mailchi.mp' && /\/bonobonetwork\//i.test(href)) return 'bonobo';
       if (host === 'mailchi.mp' && /\/fuckupnights\//i.test(href)) return 'fuckupnights';
       if (host === 'bonobonetwork.com' || host.endsWith('.bonobonetwork.com')) return 'bonobo';
+      if (host === 'bonobofest.com' || host.endsWith('.bonobofest.com')) return 'bonobo';
+      if (host === 'partiq.co' || host.endsWith('.partiq.co')) return 'bonobo';
       if (host === 'plra.io' || host.endsWith('.plra.io')) return 'plura';
       if (host === 'wannaketchup.com' || host.endsWith('.wannaketchup.com')) return 'wannaketchup';
       if (host === 'withjoy.com' || host.endsWith('.withjoy.com')) return 'withjoy';
@@ -1477,32 +1491,74 @@ export function upcomingYearForMonthDay(monthIndex, day, now = Date.now()) {
 const MONTH_NAME_RE =
   '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
 
+/** Sale windows ("Presale starts December 10") are not the event day. */
+const SALE_CUE_RE =
+  /\b(?:pre[-\s]?sale|on sale|goes on sale|go on sale|sale starts|sales open|tickets?\s+(?:go\s+)?on sale|early bird)\b/i;
+
 /**
- * Parse a month/day range like "November 13-16, 2026" or yearless "October 22-26"
- * (year deduced as the next upcoming occurrence).
+ * @param {string} text
+ * @param {number} index
+ * @returns {boolean}
+ */
+function hasSaleCueBefore(text, index) {
+  const from = Math.max(0, index - 48);
+  const window = String(text || '').slice(from, index);
+  if (!SALE_CUE_RE.test(window)) return false;
+  // A festival date later in the same mail is not the sale day that precedes it.
+  if (new RegExp(`\\b${MONTH_NAME_RE}\\.?\\s+\\d`, 'i').test(window)) return false;
+  return true;
+}
+
+/**
+ * First match that is not a ticket-sale date.
+ * @param {string} text
+ * @param {RegExp} regex
+ * @returns {RegExpExecArray | null}
+ */
+function matchSkippingSaleCues(text, regex) {
+  const flags = regex.flags.includes('g') ? regex.flags : `${regex.flags}g`;
+  const re = new RegExp(regex.source, flags);
+  let match = re.exec(text);
+  while (match) {
+    if (!hasSaleCueBefore(text, match.index)) return match;
+    if (match.index === re.lastIndex) re.lastIndex += 1;
+    match = re.exec(text);
+  }
+  return null;
+}
+
+/**
+ * Parse a month/day range like "November 13-16, 2026", "May 28-31, 2027",
+ * or "Friday, May 28 – Monday, May 31, 2027".
+ * Yearless ranges use the next upcoming occurrence.
  * @param {string} blob
  * @param {Date | number} [now]
  * @returns {{ eventStart: string, eventEnd: string } | null}
  */
 export function parseEventDateRange(blob, now = Date.now()) {
   const text = String(blob || '');
-  const range = text.match(
-    new RegExp(
-      `\\b(${MONTH_NAME_RE})\\.?\\s+(\\d{1,2})\\s*[-–]\\s*(\\d{1,2})(?:,?\\s+(20\\d{2}))?\\b`,
-      'i',
-    ),
+  const spanRe = new RegExp(
+    `\\b(${MONTH_NAME_RE})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*[-–]\\s*(?:(?:${WEEKDAY_NAME_RE}),?\\s+)?(?:(${MONTH_NAME_RE})\\.?\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(20\\d{2}))?\\b`,
+    'gi',
   );
-  if (range) {
-    const monthIndex = monthIndexFromName(range[1]);
-    const startDay = Number(range[2]);
-    const endDay = Number(range[3]);
-    const year = range[4]
-      ? Number(range[4])
-      : upcomingYearForMonthDay(monthIndex, startDay, now);
-    if (!Number.isFinite(year)) return null;
-    const eventStart = ymdFromParts(year, monthIndex, startDay);
-    const eventEnd = ymdFromParts(year, monthIndex, endDay);
-    if (eventStart && eventEnd) return { eventStart, eventEnd };
+  let span = spanRe.exec(text);
+  while (span) {
+    if (!hasSaleCueBefore(text, span.index)) {
+      const monthIndex = monthIndexFromName(span[1]);
+      const startDay = Number(span[2]);
+      const endMonth = span[3] ? monthIndexFromName(span[3]) : monthIndex;
+      const endDay = Number(span[4]);
+      const year = span[5]
+        ? Number(span[5])
+        : upcomingYearForMonthDay(monthIndex, startDay, now);
+      if (Number.isFinite(year) && monthIndex != null && endMonth != null) {
+        const eventStart = ymdFromParts(year, monthIndex, startDay);
+        const endYear = endMonth < monthIndex ? year + 1 : year;
+        const eventEnd = ymdFromParts(endYear, endMonth, endDay);
+        if (eventStart && eventEnd) return { eventStart, eventEnd };
+      }
+    }
+    span = spanRe.exec(text);
   }
   return null;
 }
@@ -1520,7 +1576,7 @@ export function guessEventStartIso(blob, now = Date.now()) {
   }
   const text = String(blob || '');
   // ISO-ish
-  const iso = text.match(/\b(20\d{2}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?/);
+  const iso = matchSkippingSaleCues(text, /\b(20\d{2}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?/);
   if (iso) {
     if (!iso[2]) return ymdAtLocalNoonIso(iso[1]);
     const t = iso[2] || '12:00';
@@ -1530,8 +1586,9 @@ export function guessEventStartIso(blob, now = Date.now()) {
     const ms = Date.parse(`${iso[1]}T${hh}:${mm}:00`);
     if (Number.isFinite(ms)) return new Date(ms).toISOString();
   }
-  // Month Day, Year (+ optional "at 6pm" / "6:30pm")
-  const mdy = text.match(
+  // Month Day, Year (+ optional "at 6pm" / "6:30pm"). Skip "Presale starts December 10".
+  const mdy = matchSkippingSaleCues(
+    text,
     /\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+20\d{2})(?:\s+(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)))?/i,
   );
   if (mdy) {
@@ -1548,8 +1605,11 @@ export function guessEventStartIso(blob, now = Date.now()) {
       return ymdAtLocalNoonIso(ymdLocal);
     }
   }
-  // Yearless "October 22" / "Oct 22nd" / "August 8, 12pm" → next upcoming
-  const md = text.match(
+  // Yearless "October 22" / "Oct 22nd" / "August 8, 12pm" → next upcoming.
+  // A yearless sale day ("Presale starts December 10") is not the festival,
+  // and upcomingYearForMonthDay would otherwise bump it into next year.
+  const md = matchSkippingSaleCues(
+    text,
     new RegExp(
       `\\b(${MONTH_NAME_RE})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\s*[-–]\\s*\\d)(?!,?\\s*20\\d{2})(?:,\\s*|\\s+(?:at\\s+)?)?(\\d{1,2}(?::\\d{2})?\\s*(?:am|pm))?`,
       'i',
@@ -1567,6 +1627,19 @@ export function guessEventStartIso(blob, now = Date.now()) {
     }
   }
   return null;
+}
+
+/**
+ * True when the only dates in the mail are ticket-sale days, so the caller
+ * should follow a link instead of pinning the board to that day.
+ * @param {string} blob
+ * @param {Date | number} [now]
+ * @returns {boolean}
+ */
+export function ignoredSaleDateOnly(blob, now = Date.now()) {
+  const text = String(blob || '');
+  if (!SALE_CUE_RE.test(text)) return false;
+  return !guessEventStartIso(text, now);
 }
 
 /**
@@ -1605,11 +1678,14 @@ export function headerValue(headers, name) {
  * Normalize one Gmail message into zero or more Events finder events.
  * @param {any} message
  * @param {string} [defaultTz]
- * @param {{ mailbox?: string }} [opts]
+ * @param {{ mailbox?: string, now?: number }} [opts]
  */
 export function eventsFromGmailMessage(message, defaultTz = 'America/Los_Angeles', opts = {}) {
   const id = String(message?.id || '');
   const mailbox = normalizeGmailAddress(opts.mailbox) || '';
+  const nowMs = opts.now != null && Number.isFinite(Number(opts.now))
+    ? Number(opts.now)
+    : Date.now();
   const idPrefix = mailbox ? `gmail:${mailbox}:${id}` : `gmail:${id}`;
   const headers = message?.payload?.headers || [];
   const subject = headerValue(headers, 'Subject') || '(no subject)';
@@ -1685,15 +1761,16 @@ export function eventsFromGmailMessage(message, defaultTz = 'America/Los_Angeles
 
   if (!events.length) {
     const blob = `${subject}\n${textBlob}`;
-    const blocks = extractDatedInviteBlocks(blob, Date.now(), defaultTz);
-    const range = parseEventDateRange(blob);
-    const start = guessEventStartIso(blob) || null;
+    const blocks = extractDatedInviteBlocks(blob, nowMs, defaultTz);
+    const range = parseEventDateRange(blob, nowMs);
+    const start = guessEventStartIso(blob, nowMs) || null;
     const startOk = start && Number.isFinite(Date.parse(start)) ? start : null;
+    const saleDateIgnored = !startOk && ignoredSaleDateOnly(blob, nowMs);
     const endOk = range?.eventEnd
       ? ymdAtLocalNoonIso(range.eventEnd)
       : null;
     const recurring = expandRecurringAndRelativeDates(blob, {
-      now: Date.now(),
+      now: nowMs,
       monthsAhead: 3,
       timeZone: defaultTz,
     });
@@ -1776,8 +1853,9 @@ export function eventsFromGmailMessage(message, defaultTz = 'America/Los_Angeles
         return idx >= 0 ? textBlob.slice(idx) : textBlob;
       })().replace(/\s+/g, ' ');
       // Require a capitalised place name — avoids "at all of our upcoming gatherings".
+      // Stop before "are/is on sale" so "at Saratoga Springs are on sale" stays a place.
       const atPlace = placeHay.match(
-        /\bat\s+([A-Z][^.]{3,120}?)(?:\.|This will be|,?\s*where we)/,
+        /\bat\s+([A-Z][^.]{3,120}?)(?=\s+(?:are|is|was|were)\b|\.|This will be|,?\s*where we)/,
       );
       let venue = null;
       let city = null;
@@ -1792,6 +1870,11 @@ export function eventsFromGmailMessage(message, defaultTz = 'America/Los_Angeles
         } else if (parts.length === 1) {
           venue = parts[0];
         }
+      }
+      const beside = placeBesideFestivalDate(blob);
+      if (beside) {
+        if (!venue || /\b(?:are|is|was|were|on sale|tickets)\b/i.test(venue)) venue = beside.venue;
+        if (!city || /\b(?:are|is|was|were|hundred|hot tub)\b/i.test(city)) city = beside.city;
       }
 
       /** @type {Array<{ ymd: string, hours: number | null, minutes: number | null, label?: string }>} */
@@ -1831,9 +1914,10 @@ export function eventsFromGmailMessage(message, defaultTz = 'America/Los_Angeles
         } else if (!rowStart && receivedNoon && !personal) {
           // Newsletter / brand mail with event content but no parseable date.
           // Pin it to the day it arrived so the board shows it, then let the
-          // past window age it out.
+          // past window age it out. A sale day ("Presale starts December 10")
+          // is not that date — mark it so link-follow can replace it.
           rowStart = receivedNoon;
-          startFrom = 'email_received';
+          startFrom = saleDateIgnored ? 'sale_date' : 'email_received';
         }
         const multi = dayRows.length > 1 && day.ymd;
         const brandedTitle =
@@ -1862,7 +1946,9 @@ export function eventsFromGmailMessage(message, defaultTz = 'America/Los_Angeles
               ? 'recurring_series'
               : (startFrom === 'email_received'
                 ? 'inbox_arrived'
-                : (urlCandidates.length ? 'platform_link' : 'subject_heuristic')),
+                : (startFrom === 'sale_date'
+                  ? 'sale_date'
+                  : (urlCandidates.length ? 'platform_link' : 'subject_heuristic'))),
             startFrom,
             platform: platformSource,
             urls: urlCandidates,
@@ -2567,6 +2653,14 @@ export async function fetchGmailEventAnnouncements(env = process.env, opts = {})
     try {
       enriched = await enrichEventsByFollowingLinks(enriched, {
         guessStartIso: guessEventStartIso,
+        guessSpan: (blob) => {
+          const span = parseEventDateRange(blob);
+          if (!span?.eventStart) return null;
+          return {
+            start: ymdAtLocalNoonIso(span.eventStart),
+            end: span.eventEnd ? ymdAtLocalNoonIso(span.eventEnd) : null,
+          };
+        },
       });
     } catch (e) {
       console.warn('[events-finder] gmail link-follow enrich failed:', e?.message || e);

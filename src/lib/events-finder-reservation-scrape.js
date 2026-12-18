@@ -176,10 +176,12 @@ If nothing matches the destination, return empty strings. Never invent confirmat
         return lines.join('\n');
       })
       .join('\n\n---\n\n');
+    const why = ai.error || 'summarize_failed';
+    console.warn(`[events] reservation model failed (${why}); showing the raw mail`);
     return {
       ok: true,
-      error: ai.error || 'summarize_failed',
-      travelLogistics: fallback.slice(0, 12_000),
+      error: why,
+      travelLogistics: `The free model could not summarize these emails (${why}). Raw excerpts follow.\n\n${fallback}`.slice(0, 12_000),
       inRegionNotes: '',
       scanned: messages.length,
       extractedBy: 'fallback',

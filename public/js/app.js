@@ -97,7 +97,7 @@ function showPage(page) {
   }
   if (page === 'network' && !networkLoaded) {
     networkLoaded = true;
-    import('./panels/network.js?v=scene-list-tall-1')
+    import('./panels/network.js?v=review-star-visible-20261217')
       .then(({ mountNetwork }) => {
         mountNetwork(document.getElementById('mount-network'));
       })
@@ -241,7 +241,7 @@ async function mountDeferredPanels(config) {
       }),
     ),
     mountWhenReady('events-finder', () =>
-      import('./panels/events-finder.js?v=big-events-filter-1').then(({ mountEventsFinder }) => {
+      import('./panels/events-finder.js?v=bonobofest-detail-3').then(({ mountEventsFinder }) => {
         mountEventsFinder(document.getElementById('mount-events-finder'));
       }),
     ),
@@ -281,7 +281,7 @@ async function mainMobile() {
 
   const [{ mountViewModeToggle }, { mountMobileShell }] = await Promise.all([
     import('./panels/view-mode-toggle.js'),
-    import('./panels/mobile-shell.js?v=contacts-subtabs-20261215a'),
+    import('./panels/mobile-shell.js?v=review-star-visible-20261217'),
   ]);
 
   mountViewModeToggle(document.getElementById('mount-view-mode'));

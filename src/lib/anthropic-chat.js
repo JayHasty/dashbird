@@ -1,9 +1,9 @@
 /**
- * Small Claude model for Dashbird chat calls. Override with ANTHROPIC_MODEL.
- * Haiku is the low-cost frontier model on the Anthropic account.
+ * Claude for the Video Library judge key and model name.
+ * Dashboard chat and vision go through free-model-chat.js.
  */
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
-const DEFAULT_MODEL = 'claude-haiku-4-5';
+const DEFAULT_MODEL = 'claude-haiku-5-5';
 
 /**
  * @param {NodeJS.ProcessEnv} [env]
@@ -94,6 +94,7 @@ function toAnthropicMessages(messages) {
  * OpenAI-style messages in, text out. JSON callers parse the text themselves.
  * @param {NodeJS.ProcessEnv} env
  * @param {Array<{ role?: string, content?: unknown }>} messages
+ * Temperature is accepted by callers and ignored. Haiku 5.5 rejects the field.
  * @param {{ maxTokens?: number, temperature?: number, timeoutMs?: number }} [opts]
  * @returns {Promise<{ ok: true, content: string, model: string } | { ok: false, error: string, detail?: string }>}
  */
@@ -103,13 +104,11 @@ export async function anthropicChat(env, messages, opts = {}) {
   const model = anthropicModel(env);
   const maxTokens = Math.min(Math.max(Number(opts.maxTokens) || 2500, 64), 8000);
   const timeoutMs = Math.min(Math.max(Number(opts.timeoutMs) || 90_000, 5_000), 120_000);
-  const temperature = Number.isFinite(Number(opts.temperature)) ? Number(opts.temperature) : 0.2;
   const built = toAnthropicMessages(messages);
   /** @type {Record<string, unknown>} */
   const body = {
     model,
     max_tokens: maxTokens,
-    temperature,
     messages: built.messages,
   };
   if (built.system) body.system = built.system;

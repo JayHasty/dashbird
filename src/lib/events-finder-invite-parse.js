@@ -11,7 +11,7 @@ import {
   isTelegramPlaceholderUrl,
   normalizeEventPageUrl,
 } from './events-finder-event-url.js';
-import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
+import { freeModelChat, freeModelConfigured } from './free-model-chat.js';
 
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 
@@ -115,10 +115,12 @@ function openRouterHeaders(env = process.env) {
  */
 async function openRouterChatJson(args) {
   const env = args.env || process.env;
-  const chat = await anthropicChat(env, args.messages, {
+  const chat = await freeModelChat(env, args.messages, {
     maxTokens: args.maxTokens || 2048,
     temperature: args.temperature ?? 0.1,
     timeoutMs: 90_000,
+    json: true,
+    xTitle: 'dashbird-events-telegram',
   });
   if (!chat.ok) return { ok: false, error: chat.error, detail: chat.detail };
   return { ok: true, content: chat.content, model: chat.model };
@@ -282,8 +284,8 @@ export function normalizeInviteParse(parsed, opts = {}) {
  * @param {{ defaultImageUrl?: string | null }} [opts]
  */
 export async function parseInviteText(text, env = process.env, opts = {}) {
-  if (!anthropicApiKey(env)) {
-    return { ok: false, error: 'anthropic_not_configured', event: null };
+  if (!freeModelConfigured(env)) {
+    return { ok: false, error: 'openrouter_not_configured', event: null };
   }
   const blob = String(text || '').trim();
   if (!blob) {
@@ -293,7 +295,6 @@ export async function parseInviteText(text, env = process.env, opts = {}) {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
   const chat = await openRouterChatJson({
     env,
-    models: modelChain(textModel(env), TEXT_FALLBACK_MODELS),
     maxTokens: 2048,
     messages: [
       { role: 'system', content: PARSE_SYSTEM },
@@ -330,8 +331,8 @@ export const INVITE_VISION_MAX_IMAGES = 16;
  * @param {{ defaultImageUrl?: string | null }} [opts]
  */
 export async function parseInviteImages(images, env = process.env, opts = {}) {
-  if (!anthropicApiKey(env)) {
-    return { ok: false, error: 'anthropic_not_configured', event: null };
+  if (!freeModelConfigured(env)) {
+    return { ok: false, error: 'openrouter_not_configured', event: null };
   }
   const list = (Array.isArray(images) ? images : [])
     .map((img) => ({
@@ -371,7 +372,6 @@ export async function parseInviteImages(images, env = process.env, opts = {}) {
 
   const chat = await openRouterChatJson({
     env,
-    models: modelChain(visionModel(env), VISION_FALLBACK_MODELS),
     maxTokens: 2048,
     messages: [
       { role: 'system', content: PARSE_SYSTEM },

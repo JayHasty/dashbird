@@ -226,6 +226,7 @@ export async function sortInboxItem(id, env = process.env) {
       { xTitle: 'dashbird-now', maxTokens: 1600, timeoutMs: 45_000 },
     );
     if (model.ok && model.parsed) applyModel(draft, proposedGoal, model.parsed, corpus, state.parents);
+    else item.error = String(model.error || 'model_failed').slice(0, 200);
   } catch (e) {
     item.error = String(e?.message || e).slice(0, 200);
   }

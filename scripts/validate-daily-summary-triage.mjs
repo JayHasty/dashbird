@@ -14,8 +14,14 @@ import {
   mapTriageParsedToById,
   messageShouldEnterDigest,
   normalizeTriageCategory,
+  settledNoiseTriage,
   triageMessageKey,
 } from '../src/lib/gmail-daily-summary-triage.js';
+import { anthropicModel } from '../src/lib/anthropic-chat.js';
+import {
+  gmailWeeklySummaryDays,
+  gmailWeeklySummaryQuery,
+} from '../src/lib/gmail-weekly-summary-fetch.js';
 import { shouldExcludeDailySummaryItem } from '../src/lib/gmail-weekly-summary-store.js';
 
 const fixtures = [
@@ -144,7 +150,7 @@ assert.deepEqual(
   ['1', '5', '6'],
 );
 
-// Heuristic-only classify path (no OpenRouter)
+// Heuristic-only classify path (no model call)
 const classified = await classifyGmailDailySummaryMessages(fixtures, {
   heuristicOnly: true,
   guideMarkdown: '',
@@ -152,6 +158,16 @@ const classified = await classifyGmailDailySummaryMessages(fixtures, {
 assert.equal(classified.via, 'heuristic');
 assert.equal(classified.kept.length, 3);
 assert.equal(classified.dropped.length, 4);
+
+// Missing OpenRouter key stays heuristic even if the caller asked for the model.
+const noKey = await classifyGmailDailySummaryMessages(fixtures, {
+  heuristicOnly: false,
+  guideMarkdown: '',
+  env: {},
+});
+assert.equal(noKey.via, 'heuristic');
+assert.equal(noKey.model, null);
+assert.equal(noKey.ok, true);
 
 // Authoritative backstop still drops event-shaped synth items even if triage misfires
 const eventItem = {
@@ -206,6 +222,45 @@ const cssDetail = heuristicSynthParsed(
 );
 assert.match(cssDetail.items[0].detail, /delayed/i);
 assert.doesNotMatch(cssDetail.items[0].detail, /font-family|!important|\{/);
+
+assert.ok(settledNoiseTriage(fixtures[1]), 'shipping is settled without a model');
+assert.equal(settledNoiseTriage(fixtures[0]), null, 'an ask still goes to the model');
+assert.equal(
+  settledNoiseTriage({
+    subject: 'When you have a minute',
+    from: 'Sam <sam@partner.org>',
+    text: 'Could you look at the draft lease when you get a chance?',
+  }),
+  null,
+);
+
+const onlyNoise = await classifyGmailDailySummaryMessages([fixtures[1], fixtures[3]], {
+  heuristicOnly: false,
+  env: { ANTHROPIC_API_KEY: 'present-but-must-not-be-called' },
+});
+assert.equal(onlyNoise.modelMessageCount, 0);
+assert.equal(onlyNoise.needsModelSynth, false);
+assert.equal(onlyNoise.fresh.length, 2);
+
+const prior = new Map([
+  ['intake@example.com:1', { category: 'fyi', importance: 0.2, why: 'cached soft note' }],
+]);
+const cached = await classifyGmailDailySummaryMessages(fixtures, {
+  heuristicOnly: true,
+  priorById: prior,
+  env: {},
+});
+assert.equal(cached.fromCache, 1);
+assert.equal(cached.byId.get('intake@example.com:1')?.why, 'cached soft note');
+assert.equal(cached.modelMessageCount, 0);
+assert.equal(cached.fresh.some((row) => row.key.endsWith(':1')), false);
+assert.ok(cached.fresh.some((row) => row.key.endsWith(':2') && row.category === 'noise'));
+
+assert.equal(gmailWeeklySummaryDays({}), 2);
+assert.match(gmailWeeklySummaryQuery({}), /newer_than:2d/);
+assert.match(gmailWeeklySummaryQuery({}), /-category:promotions/);
+assert.match(gmailWeeklySummaryQuery({}), /-category:social/);
+assert.equal(anthropicModel({}), 'claude-haiku-5-5');
 
 console.log('validate-daily-summary-triage: ok');
 console.log(

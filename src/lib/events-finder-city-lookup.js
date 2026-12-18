@@ -128,6 +128,7 @@ export async function lookupEventCityOnline(event, env = process.env) {
       ],
       { xTitle: 'dashbird-events-city-lookup', maxTokens: 200, timeoutMs: 45_000 },
     );
+    if (!ai.ok) console.warn(`[events] city lookup model failed (${ai.error || 'city_failed'})`);
     if (ai.ok && ai.parsed && typeof ai.parsed === 'object') {
       const c = String(/** @type {Record<string, unknown>} */ (ai.parsed).city || '')
         .trim()

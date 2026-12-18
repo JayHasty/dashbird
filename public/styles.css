@@ -941,6 +941,54 @@ body.dashy--deferred-ready .boot-deferred {
   -webkit-overflow-scrolling: touch;
 }
 
+.events-finder__event-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  color: var(--text, #e8eaed);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.events-finder__event-detail-when,
+.events-finder__event-detail-place,
+.events-finder__event-detail-desc {
+  margin: 0;
+}
+
+.events-finder__event-detail-when {
+  font-weight: 650;
+}
+
+.events-finder__event-detail-place,
+.events-finder__event-detail-desc {
+  color: var(--muted, #b7c0ce);
+}
+
+.events-finder__event-detail-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.events-finder__event-detail-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.55rem;
+  border: 1px solid rgba(126, 200, 255, 0.45);
+  background: rgba(126, 200, 255, 0.08);
+  color: #d7ecff;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.events-finder__event-detail-link:hover,
+.events-finder__event-detail-link:focus-visible {
+  border-color: rgba(126, 200, 255, 0.8);
+  outline: none;
+}
+
 .events-finder__conference-popout-manage {
   display: flex;
   flex-direction: column;
@@ -9006,6 +9054,42 @@ html.dashbird-view-mobile .page-view--mobile:not([hidden]) {
   color: var(--muted);
 }
 
+.mobile-network__sheet--tall {
+  max-height: min(92vh, 46rem);
+}
+
+.mobile-network__ingest {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.mobile-network__ingest-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.mobile-network__ingest-row {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.mobile-network__ingest-row .mobile-network__action {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.mobile-network__ingest-row .mobile-network__action:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.mobile-network__action--recording {
+  border-color: rgba(240, 160, 160, 0.75);
+  background: rgba(196, 92, 92, 0.28);
+}
+
 .mobile-network__form {
   display: flex;
   flex-direction: column;
@@ -9277,6 +9361,7 @@ textarea.mobile-network__input {
 .mobile-events__toolbar {
   display: flex;
   align-items: stretch;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-bottom: 0.55rem;
 }
@@ -9313,6 +9398,51 @@ textarea.mobile-network__input {
   border-color: rgba(126, 200, 255, 0.5);
   background: rgba(126, 200, 255, 0.16);
   color: #cfe8ff;
+}
+
+.mobile-events__add {
+  flex: 0 0 auto;
+  border-color: rgba(126, 200, 255, 0.45);
+  color: #d7ebff;
+}
+
+.mobile-events__add-dialog {
+  width: min(24rem, 100%);
+  max-height: min(92vh, 44rem);
+}
+
+.mobile-events__add-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.mobile-events__add-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.mobile-events__add-when {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.mobile-events__add-when .mobile-events__filter-input {
+  flex: 1 1 0;
+  min-width: 0;
+  color-scheme: dark;
+}
+
+.mobile-events__add-error {
+  margin: 0;
+  color: #ffb4b4;
+  font-size: 0.8rem;
+  line-height: 1.35;
 }
 
 .mobile-events__jobs-backdrop {
@@ -11442,6 +11572,41 @@ body.dashy--page-now #dashbird-daily-scratch {
   font-size: 0.95rem;
 }
 
+/* Temporary review marker on a contact name. Gold star, not the events heart
+   and not the amber enrichment warning on the avatar. */
+.network-review-star {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15em;
+  height: 1.15em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #e2b93b;
+  font: inherit;
+  font-size: 1.05em;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.network-review-star:hover,
+.network-review-star:focus-visible {
+  color: #ffe38a;
+  outline: 1px solid color-mix(in srgb, #e2b93b 75%, transparent);
+  outline-offset: 1px;
+}
+
+.network-review-star-host {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  min-width: 0;
+}
+
 .network-crm__row-nick {
   font-weight: 500;
   font-size: 0.85rem;
@@ -12502,6 +12667,22 @@ a.network-crm__shared-emails-subject:hover {
 
 .network-crm__pick-contact-create .network-crm__field {
   margin: 0;
+}
+
+.network-crm__create-contact-dialog {
+  width: min(44rem, 100%);
+  max-height: min(92vh, 48rem);
+}
+
+.network-crm__create-contact-form {
+  margin-top: 0.35rem;
+}
+
+.network-crm__create-contact-form > .mobile-network__ingest,
+.network-crm__create-contact-form > .network-crm__checks,
+.network-crm__create-contact-form > .network-crm__img-pick-dialog-actions,
+.network-crm__create-contact-form > .network-crm__img-pick-dialog-status {
+  grid-column: 1 / -1;
 }
 
 .network-crm__people-empty {
@@ -16780,6 +16961,24 @@ html.tasks-keep-tasks-collapsed.tasks-keep-notes-collapsed .row--tasks-keep > .p
   flex: 0 1 auto;
   gap: 0.55rem;
   padding: 0.4rem 0 0.75rem;
+}
+
+.sky-sidebar .hero-astro-text {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* One salmon icon; location list wraps under the title. */
+.sky-sidebar .hero-astro-item--salmon-locations {
+  align-items: flex-start;
+}
+
+.sky-sidebar .hero-astro-item--salmon-locations .hero-astro-glyph-wrap {
+  margin-top: 0.15rem;
+}
+
+.sky-sidebar .hero-astro-item--salmon-locations .hero-astro-time {
+  overflow-wrap: break-word;
 }
 
 .sky-sidebar .hero-sky-empty {

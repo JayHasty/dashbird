@@ -98,8 +98,8 @@ async function fetchRatingViaOpenRouter(toolName) {
   if (!provider || provider === 'none') return null;
   if (provider !== 'anthropic' && provider !== 'openrouter') return null;
 
-  const { anthropicChat } = await import('./anthropic-chat.js');
-  const chat = await anthropicChat(
+  const { freeModelChat } = await import('./free-model-chat.js');
+  const chat = await freeModelChat(
     process.env,
     [
       {
@@ -109,12 +109,27 @@ async function fetchRatingViaOpenRouter(toolName) {
       },
       { role: 'user', content: `Software product: ${toolName}` },
     ],
-    { maxTokens: 256, temperature: 0.1, timeoutMs: 30_000 },
+    { maxTokens: 256, temperature: 0.1, timeoutMs: 30_000, json: true, xTitle: 'dashbird-tool-library' },
   );
-  if (!chat.ok) return null;
+  if (!chat.ok) {
+    console.warn(`[tool-library] rating model failed (${chat.error || 'rating_failed'})`);
+    return null;
+  }
   const content = chat.content;
   if (!content.trim()) return null;
-  const parsed = JSON.parse(content);
+  let parsed;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    const start = content.indexOf('{');
+    const end = content.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    try {
+      parsed = JSON.parse(content.slice(start, end + 1));
+    } catch {
+      return null;
+    }
+  }
   const rating = clampRating(Number(parsed?.rating));
   if (!Number.isFinite(rating)) return null;
   return { rating, source: String(parsed?.source || 'g2') };

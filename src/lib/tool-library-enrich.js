@@ -238,11 +238,8 @@ async function llmEnrichTool(input, timeoutMs = 30_000) {
       { role: 'user', content: user },
     ],
     {
-      timeoutMs: Math.min(timeoutMs, 15_000),
-      // Interactive "Search deeper": a full multi-field JSON is too slow on the free
-      // models, so lead with the cheap+fast gpt-4o-mini and keep a free fallback.
-      models: ['openai/gpt-4o-mini', 'google/gemma-4-26b-a4b-it:free'],
-      backoff429: false,
+      timeoutMs,
+      xTitle: 'dashbird-tool-library',
       ignoreRateLimit: true,
     },
   ).catch((e) => ({ ok: false, error: String(e?.message || e) }));

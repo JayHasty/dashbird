@@ -3,7 +3,7 @@
  */
 import { getGroupById, updateGroup } from './network-groups-store.js';
 import { loadNetworkContacts } from './network-contacts-store.js';
-import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
+import { freeModelChat, freeModelConfigured } from './free-model-chat.js';
 
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 
@@ -27,7 +27,7 @@ Rules:
  * @param {NodeJS.ProcessEnv} [env]
  */
 function openRouterKey(env = process.env) {
-  return anthropicApiKey(env);
+  return freeModelConfigured(env) ? String(env.OPENROUTER_API_KEY || '').trim() : '';
 }
 
 /**
@@ -100,14 +100,14 @@ export async function analyzeGroupCommonalities(groupId, env = process.env) {
   }
 
   if (!openRouterKey(env)) {
-    return { ok: false, error: 'anthropic_not_configured', group };
+    return { ok: false, error: 'openrouter_not_configured', group };
   }
 
   const { contacts } = await loadNetworkContacts(env);
   const members = contacts.filter((c) => memberIds.includes(c.id));
   const candidates = contacts.filter((c) => !memberIds.includes(c.id));
 
-  const chat = await anthropicChat(
+  const chat = await freeModelChat(
     env,
     [
       { role: 'system', content: SYSTEM },
@@ -123,7 +123,7 @@ Candidate contacts to suggest (${candidates.length}):
 ${JSON.stringify(candidates.map(compactContact).slice(0, 80), null, 2)}`,
       },
     ],
-    { maxTokens: 2048, temperature: 0.2, timeoutMs: 90_000 },
+    { maxTokens: 2048, temperature: 0.2, timeoutMs: 90_000, json: true, xTitle: 'dashbird-network-groups' },
   );
   if (!chat.ok) return { ok: false, error: chat.error, group };
   const parsed = extractJsonObject(chat.content);

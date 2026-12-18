@@ -102,26 +102,6 @@ export const OPENROUTER_PROGRAMS = Object.freeze([
     notes: 'Generic proxy — not used by the main UI today.',
   },
   {
-    id: 'gmail-daily-summary',
-    label: 'Daily Summary',
-    area: 'Main / Gmail',
-    costMode: 'free-first',
-    relativeWeight: 28,
-    triggers: 'One-time bootstrap + every 30 min scan (or manual Refresh)',
-    notes:
-      'Digest + action items from configured Gmail intake addresses after intent triage. Rolling 10-day window (hard-delete older unless pinned; unpin grace 30s). Newest first. Defaults to openrouter/free, then Gemma and Nemotron free models. A paid fallback is skipped for 6 hours after the key spend cap is hit. Override with GMAIL_DAILY_SUMMARY_MODEL.',
-  },
-  {
-    id: 'gmail-daily-summary-triage',
-    label: 'Daily Summary triage',
-    area: 'Main / Gmail',
-    costMode: 'free-first',
-    relativeWeight: 8,
-    triggers: 'Before each Daily Summary digest synth (bootstrap / 30 min / Refresh)',
-    notes:
-      'Per-message intent classify (action / waiting / money_docs / scheduling / fyi / event / noise) + importance. Gates noise/events out of the digest prompt. Same free-first text chain; X-Title dashbird-daily-summary-triage. Heuristic fallback on 429/errors. No separate paid spend.',
-  },
-  {
     id: 'local-news-preferences',
     label: 'Local News preferences',
     area: 'Local News',

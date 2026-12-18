@@ -1,6 +1,7 @@
 import { collectSceneOptions, joinSceneTokens } from '../lib/network-scenes.js';
 import { formatContactBirthday } from '../lib/network-birthday.js';
 import { NETWORK_LABELS } from '../lib/network-labels.js';
+import { mountReviewStar } from '../lib/network-review-star.js';
 
 /**
  * Manage contacts — spreadsheet table with column filters, cell selection,
@@ -3067,6 +3068,9 @@ export function mountNetworkManageTable(root, opts) {
             const name = document.createElement('span');
             name.className = 'network-manage__name';
             name.textContent = val || 'Untitled';
+            mountReviewStar(name, c, () => {
+              if (typeof opts.onClearReviewStar === 'function') opts.onClearReviewStar(c.id);
+            });
             nameWrap.append(name);
             if (c.intakeReviewed === false) {
               const badge = document.createElement('span');

@@ -432,6 +432,61 @@ function filterHiddenEarthItems(items, hideIds) {
   });
 }
 
+/**
+ * One salmon glyph. Older cached payloads still emit a row per site; fold those
+ * into a single row whose subtext lists every location.
+ * @param {object[]} items
+ */
+function collapseSalmonRows(items) {
+  if (!Array.isArray(items) || items.length === 0) return items;
+  const salmonIdx = [];
+  for (let i = 0; i < items.length; i++) {
+    if (String(items[i]?.earthType || '').startsWith('salmon_run')) salmonIdx.push(i);
+  }
+  if (salmonIdx.length <= 1) return items;
+
+  const salmon = salmonIdx.map((i) => items[i]);
+  const active = salmon.filter((e) => String(e.earthType) !== 'salmon_run_offseason');
+  const pool = active.length ? active : salmon;
+  const names = [];
+  const seen = new Set();
+  for (const e of pool) {
+    const raw = String(e.detailLine || '').replace(/\s+/g, ' ').trim();
+    const parts = raw.split(/\s*·\s*/).map((s) => s.trim()).filter(Boolean);
+    for (const name of parts) {
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      names.push(name);
+    }
+  }
+  if (!names.length) return items;
+
+  const forecastUrl = pool
+    .map((e) => (typeof e.forecastUrl === 'string' ? e.forecastUrl.trim() : ''))
+    .find((u) => /^https?:\/\//i.test(u));
+  const merged = {
+    earthType: active.length ? 'salmon_run' : 'salmon_run_offseason',
+    label: 'Salmon',
+    detailLine: names.join(' · '),
+    forecastUrl: forecastUrl || undefined,
+  };
+  const drop = new Set(salmonIdx);
+  const out = [];
+  let placed = false;
+  for (let i = 0; i < items.length; i++) {
+    if (drop.has(i)) {
+      if (!placed) {
+        out.push(merged);
+        placed = true;
+      }
+      continue;
+    }
+    out.push(items[i]);
+  }
+  return out;
+}
+
 /** @param {HTMLElement} container @param {object[]} items */
 function appendEarthEventRows(container, items) {
   for (let i = 0; i < items.length; i++) {
@@ -446,6 +501,9 @@ function appendEarthEventRows(container, items) {
           ? ev.forecastUrl.trim()
           : '';
       const item = buildAstroItem(glyph, title, line || null, linkHref);
+      if (String(ev.earthType || '').startsWith('salmon_run')) {
+        item.classList.add('hero-astro-item--salmon-locations');
+      }
       const tip = earthItemTooltip(ev.earthType, ev);
       if (tip) item.title = tip;
       container.appendChild(item);
@@ -559,7 +617,7 @@ export function mountEarthStrip(container, opts = {}) {
    * @param {object[]} quakeItems
    */
   function paintFastEarth(merged, quakeItems) {
-    merged = filterHiddenEarthItems(merged, hideEarth);
+    merged = collapseSalmonRows(filterHiddenEarthItems(merged, hideEarth));
     quakeItems = filterHiddenEarthItems(quakeItems, hideEarth);
     container.replaceChildren();
     fastRowCount = merged.length;

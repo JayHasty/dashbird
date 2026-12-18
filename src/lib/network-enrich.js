@@ -16,7 +16,7 @@ import {
   updateOrganization,
 } from './network-organizations-store.js';
 import { fetchOrgFirmographics } from './network-firmographics.js';
-import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
+import { freeModelChat, freeModelConfigured } from './free-model-chat.js';
 import {
   applyQrFactsToContactPatch,
   decodeContactQrFromImage,
@@ -154,7 +154,7 @@ Rules:
  * @param {NodeJS.ProcessEnv} [env]
  */
 function openRouterKey(env = process.env) {
-  return anthropicApiKey(env);
+  return freeModelConfigured(env) ? String(env.OPENROUTER_API_KEY || '').trim() : '';
 }
 
 /** Free-tier-safe defaults (paid gpt-4o-mini 402s when OpenRouter credits are empty). */
@@ -236,10 +236,12 @@ async function openRouterChatJson(args) {
   }
   let timeoutMs = Math.max(5_000, Number(args.timeoutMs) || OPENROUTER_PRIMARY_TIMEOUT_MS);
   if (deadlineAt != null) timeoutMs = Math.min(timeoutMs, Math.max(3_000, deadlineAt - Date.now()));
-  const chat = await anthropicChat(env, args.messages, {
+  const chat = await freeModelChat(env, args.messages, {
     maxTokens: args.maxTokens || 4096,
     temperature: args.temperature ?? 0.2,
     timeoutMs,
+    json: true,
+    xTitle: 'dashbird-network-enrich',
   });
   if (!chat.ok) return { ok: false, error: chat.error, detail: chat.detail };
   return { ok: true, content: chat.content, model: chat.model };
@@ -1691,7 +1693,7 @@ export async function enrichContact(contactId, opts = {}, env = process.env) {
   const deadlineAt = startedAt + ENRICH_WALL_MS;
   const stored = await getContactById(contactId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', contact: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', contact: stored };
 
   // Prefer the live card snapshot (newest UI fields) so each Enrich deepens from what you see.
   const contact = applyContactCardHints(stored, opts.card);
@@ -1768,7 +1770,6 @@ export async function enrichContact(contactId, opts = {}, env = process.env) {
 
   const chat = await openRouterChatJson({
     env,
-    models: modelChain(textModel(env), TEXT_FALLBACK_MODELS),
     temperature: 0.2,
     maxTokens: 4096,
     deadlineAt,
@@ -2168,14 +2169,13 @@ export async function enrichContactFromText(contactId, opts = {}, env = process.
 
   const stored = await getContactById(contactId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', contact: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', contact: stored };
 
   const contact = applyContactCardHints(stored, opts.card);
   const sourceLabel = String(opts.sourceLabel || 'text').trim() || 'text';
 
   const chat = await openRouterChatJson({
     env,
-    models: modelChain(textModel(env), TEXT_FALLBACK_MODELS),
     temperature: 0.2,
     maxTokens: 4096,
     timeoutMs: 60_000,
@@ -2259,7 +2259,7 @@ ${sourceText.slice(0, 28_000)}`,
 export async function enrichContactFromFile(contactId, opts = {}, env = process.env) {
   const stored = await getContactById(contactId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', contact: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', contact: stored };
 
   let mime = String(opts.mimeType || '').toLowerCase().trim();
   let b64 = String(opts.base64 || '').trim();
@@ -2304,7 +2304,6 @@ export async function enrichContactFromFile(contactId, opts = {}, env = process.
     }
     const chat = await openRouterChatJson({
       env,
-      models: modelChain(visionModel(env), VISION_FALLBACK_MODELS),
       temperature: 0.2,
       maxTokens: 4096,
       timeoutMs: 90_000,
@@ -2516,7 +2515,7 @@ Rules:
 export async function summarizeContactRelationship(contactId, opts = {}, env = process.env) {
   const stored = await getContactById(contactId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', contact: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', contact: stored };
   const contact = applyContactCardHints(stored, opts.card);
 
   const { fetchSharedEmailsWithContact } = await import('./events-finder-gmail.js');
@@ -2542,7 +2541,6 @@ export async function summarizeContactRelationship(contactId, opts = {}, env = p
   const deadlineAt = Date.now() + ENRICH_WALL_MS;
   const chat = await openRouterChatJson({
     env,
-    models: modelChain(textModel(env), TEXT_FALLBACK_MODELS),
     temperature: 0.3,
     maxTokens: 2048,
     deadlineAt,
@@ -2656,7 +2654,7 @@ export async function enrichContactFromEmail(contactId, opts = {}, env = process
 export async function enrichContactFromVoice(contactId, opts = {}, env = process.env) {
   const stored = await getContactById(contactId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', contact: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', contact: stored };
 
   let mime = String(opts.mimeType || 'audio/webm').toLowerCase();
   let b64 = String(opts.base64 || '').trim();
@@ -2719,7 +2717,7 @@ export async function enrichOrganization(orgId, opts = {}, env = process.env) {
   const force = Boolean(opts.force);
   const stored = await getOrganizationById(orgId, env);
   if (!stored) return { ok: false, error: 'not_found' };
-  if (!openRouterKey(env)) return { ok: false, error: 'anthropic_not_configured', organization: stored };
+  if (!openRouterKey(env)) return { ok: false, error: 'openrouter_not_configured', organization: stored };
 
   const org = (() => {
     const card = opts.card && typeof opts.card === 'object' ? opts.card : null;
@@ -2771,7 +2769,6 @@ export async function enrichOrganization(orgId, opts = {}, env = process.env) {
   const deadlineAt = Date.now() + ENRICH_WALL_MS;
   const chat = await openRouterChatJson({
     env,
-    models: modelChain(textModel(env), TEXT_FALLBACK_MODELS),
     temperature: 0.2,
     maxTokens: 4096,
     deadlineAt,

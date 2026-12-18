@@ -18,12 +18,20 @@ import {
   extractDatedInviteBlocks,
   extractPlatformUrls,
   gmailEventsQuery,
+  guessEventStartIso,
+  ignoredSaleDateOnly,
   parseClockToken,
+  parseEventDateRange,
   pickBestPlatformUrl,
   platformUrlScore,
   sourceFromPlatformUrls,
   ymdAtLocalTimeIso,
 } from '../src/lib/events-finder-gmail.js';
+import { eventNeedsLinkFollow } from '../src/lib/events-finder-email-link-follow.js';
+import {
+  placeBesideFestivalDate,
+  repairAnnouncementEventDates,
+} from '../public/js/lib/event-announcement-repair.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..');
@@ -164,6 +172,7 @@ const shaped = shapePlainMessage({
 });
 const events = eventsFromGmailMessage(shaped, 'America/Los_Angeles', {
   mailbox: 'intake@example.com',
+  now: Date.parse('2026-07-24T20:00:00Z'),
 });
 assert.equal(events.length, 2, `expected 2 events from Bonobo mail, got ${events.length}`);
 assert.match(events[0].title, /Weird Barbie|Afternoon Delight/i);
@@ -189,7 +198,9 @@ const curly = shapePlainMessage({
   subject: 'Newsletter',
   text: '** YOU\u2019RE INVITED!\n** Saturday, September 5, 7pm | Berkeley\nJoin us at The New Parish.',
 });
-const curlyEvents = eventsFromGmailMessage(curly, 'America/Los_Angeles');
+const curlyEvents = eventsFromGmailMessage(curly, 'America/Los_Angeles', {
+  now: Date.parse('2026-07-24T20:00:00Z'),
+});
 assert.equal(curlyEvents.length, 1);
 assert.equal(curlyEvents[0].city, 'Berkeley');
 assertLocalYmd(curlyEvents[0].start, '2026-09-05');
@@ -238,6 +249,117 @@ assert.match(funEvents[0].url, /mailchi\.mp\/fuckupnights\//);
 assert.equal(funEvents[0].raw?.startFrom, 'email_received');
 assert.equal(funEvents[0].raw?.via, 'inbox_arrived');
 assertLocalYmd(funEvents[0].start, '2026-12-15');
+
+// --- Bonobofest 2027: sale day is not the festival ---
+const afterPresale = Date.parse('2026-12-16T20:00:00Z');
+const festivalRange = parseEventDateRange(
+  'Friday, May 28 – Monday, May 31, 2027 Saratoga Springs · Upper Lake, CA',
+  afterPresale,
+);
+assert.equal(festivalRange?.eventStart, '2027-05-28');
+assert.equal(festivalRange?.eventEnd, '2027-05-31');
+assert.deepEqual(
+  placeBesideFestivalDate(
+    'Friday, May 28 – Monday, May 31, 2027 Saratoga Springs · Upper Lake, CA',
+  ),
+  { venue: 'Saratoga Springs', city: 'Upper Lake, CA' },
+);
+assert.deepEqual(
+  placeBesideFestivalDate(
+    'PLAY! 2027 · May 28–31 · Saratoga Springs Retreat Center, Upper Lake',
+  ),
+  { venue: 'Saratoga Springs Retreat Center', city: 'Upper Lake' },
+);
+
+const saleOnly = 'Presale starts December 10. Watch the recap and dream about the hot tub.';
+assert.equal(guessEventStartIso(saleOnly, afterPresale), null);
+assert.equal(ignoredSaleDateOnly(saleOnly, afterPresale), true);
+assert.equal(
+  guessEventStartIso(
+    'Presale starts December 10. Bonobofest is May 28-31, 2027 at Saratoga Springs.',
+    afterPresale,
+  ) && new Date(guessEventStartIso(
+    'Presale starts December 10. Bonobofest is May 28-31, 2027 at Saratoga Springs.',
+    Date.parse('2026-12-09T20:00:00Z'),
+  )).toISOString().slice(0, 10),
+  '2027-05-28',
+);
+
+const announce = shapePlainMessage({
+  id: '4196',
+  subject: 'Announcing Bonobofest 2027',
+  from: 'PLAY! The Bonobo Network Festival <info@bonobonetwork.com>',
+  date: 'Wed, 2 Dec 2026 13:19:20 -0800',
+  text: [
+    'https://bonobofest.com/',
+    'As we bundle up for the holidays, we dream about the giant hot tub.',
+    'Presale starts December 10.',
+    'https://www.youtube.com/watch?v=rXSoJzq6fh8',
+    'https://bonobonetwork.com/',
+  ].join('\n'),
+});
+const announceEvents = eventsFromGmailMessage(announce, 'America/Los_Angeles');
+assert.equal(announceEvents.length, 1);
+assert.notEqual(
+  new Date(announceEvents[0].start).toISOString().slice(5, 10),
+  '12-10',
+  'announcement must not use the December 10 presale day',
+);
+assertLocalYmd(announceEvents[0].start, '2026-12-02');
+assert.equal(announceEvents[0].raw?.startFrom, 'sale_date');
+assert.match(announceEvents[0].url, /bonobofest\.com/i);
+assert.doesNotMatch(announceEvents[0].url, /youtube\.com/i);
+assert.equal(platformUrlScore('https://www.youtube.com/watch?v=rXSoJzq6fh8'), 1);
+assert.ok(platformUrlScore('https://bonobofest.com/') > platformUrlScore('https://bonobonetwork.com/'));
+assert.equal(eventNeedsLinkFollow(announceEvents[0]), true);
+
+const ticketMail = shapePlainMessage({
+  id: '4334',
+  subject: 'Bonobofest 2027 tickets are live!',
+  from: 'William, Bonobo Network <info@bonobonetwork.com>',
+  date: 'Fri, 11 Dec 2026 03:00:05 +0000',
+  text: [
+    'https://app.partiq.co/party/NYOndg',
+    'Friday, May 28 – Monday, May 31, 2027 Saratoga Springs · Upper Lake, CA',
+    'Pre-sale tickets are live! Tickets at Saratoga Springs are on sale.',
+    'https://bonobofest.com/tickets',
+  ].join('\n'),
+});
+const ticketEvents = eventsFromGmailMessage(ticketMail, 'America/Los_Angeles');
+assert.equal(ticketEvents.length, 1);
+assertLocalYmd(ticketEvents[0].start, '2027-05-28');
+assertLocalYmd(ticketEvents[0].end, '2027-05-31');
+assert.equal(ticketEvents[0].venue, 'Saratoga Springs');
+assert.equal(ticketEvents[0].city, 'Upper Lake, CA');
+
+const repaired = repairAnnouncementEventDates([
+  {
+    ...announceEvents[0],
+    start: '2027-12-10T20:00:00.000Z',
+    end: null,
+    venue: 'Bonobofest',
+    city: null,
+    url: 'https://www.youtube.com/watch?v=rXSoJzq6fh8&rco=1',
+    raw: {
+      ...announceEvents[0].raw,
+      startFrom: null,
+      via: 'platform_link',
+      followUrls: ['https://bonobofest.com/', 'https://www.youtube.com/watch?v=rXSoJzq6fh8'],
+    },
+  },
+  ticketEvents[0],
+]);
+const fixed = repaired.find((ev) => String(ev.title).startsWith('Announcing'));
+assert.ok(fixed);
+assertLocalYmd(fixed.start, '2027-05-28');
+assertLocalYmd(fixed.end, '2027-05-31');
+assert.equal(fixed.venue, 'Saratoga Springs, Upper Lake, CA');
+assert.equal(fixed.city, null);
+assert.match(fixed.url, /^https:\/\/bonobofest\.com\/?$/);
+const again = repairAnnouncementEventDates(repaired);
+const fixedAgain = again.find((ev) => String(ev.title).startsWith('Announcing'));
+assert.equal(fixedAgain.start, fixed.start);
+assert.equal(fixedAgain.url, fixed.url);
 
 console.log('validate-gmail-events-parse: ok');
 console.log(

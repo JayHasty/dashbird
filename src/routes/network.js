@@ -62,6 +62,7 @@ import {
   listSharedEmailsForContact,
   summarizeContactRelationship,
 } from '../lib/network-enrich.js';
+import { ingestContactDraft } from '../lib/network-contact-ingest.js';
 import {
   addOrganization,
   deleteOrganizations,
@@ -146,6 +147,42 @@ router.post('/contacts', async (req, res) => {
   } catch (e) {
     const code = e?.code === 'invalid_contact' ? 400 : 500;
     res.status(code).json({ ok: false, error: String(e?.message || e) });
+  }
+});
+
+/**
+ * POST /api/network/contacts/ingest
+ * Read screenshots or speech into contact fields. Does not save a contact.
+ */
+router.post('/contacts/ingest', async (req, res) => {
+  try {
+    const result = await ingestContactDraft({
+      images: req.body?.images,
+      transcript: req.body?.transcript,
+      audio: req.body?.audio,
+    });
+    if (!result.ok) {
+      res.status(result.status || 400).json({
+        ok: false,
+        error: result.error || 'ingest_failed',
+        message: result.message || 'Couldn’t read that contact.',
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      fields: result.fields || {},
+      model: result.model || null,
+      transcript: result.transcript || null,
+      message: result.message || null,
+    });
+  } catch {
+    console.warn('[contact-ingest] failed');
+    res.status(500).json({
+      ok: false,
+      error: 'ingest_failed',
+      message: 'Couldn’t read that contact.',
+    });
   }
 });
 

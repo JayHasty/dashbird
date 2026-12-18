@@ -14,7 +14,7 @@ import {
 } from './events-finder-conference-watchlist-store.js';
 import { assertPublicHttpUrl } from './public-http-url.js';
 import { braveApiEnabled, braveApiWebSearch, braveApiImageSearch } from './brave-search-api.js';
-import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
+import { freeModelChat, freeModelConfigured } from './free-model-chat.js';
 import {
   looksLikePasswordGate,
   cookieJarForPasswordSite,
@@ -1946,7 +1946,7 @@ function extractJsonObject(text) {
  * @param {{ correction?: { field?: string, message?: string } | null, fieldWires?: Record<string, { hint?: string, expectedValue?: string | null }> | null }} [opts]
  */
 async function extractWithOpenRouter(query, pages, env = process.env, opts = {}) {
-  if (!anthropicApiKey(env) || !pages.length) return null;
+  if (!freeModelConfigured(env) || !pages.length) return null;
 
   /** @type {Record<string, unknown>} */
   const payload = {
@@ -1979,15 +1979,18 @@ async function extractWithOpenRouter(query, pages, env = process.env, opts = {})
     ? `${EXTRACT_SYSTEM}\n\nIMPORTANT: The user provided a correction in userCorrection — apply it. Locate the right figure/date on the pages so future scrapes can find it the same way.`
     : EXTRACT_SYSTEM;
 
-  const chat = await anthropicChat(
+  const chat = await freeModelChat(
     env,
     [
       { role: 'system', content: system },
       { role: 'user', content: JSON.stringify(payload) },
     ],
-    { maxTokens: 900, temperature: 0.2, timeoutMs: 45_000 },
+    { maxTokens: 900, temperature: 0.2, timeoutMs: 45_000, json: true, xTitle: 'dashbird-conference-watch' },
   );
-  if (!chat.ok) return null;
+  if (!chat.ok) {
+    console.warn(`[conference-watch] extract model failed (${chat.error || 'extract_failed'}); using the page fallback`);
+    return null;
+  }
   const parsed = extractJsonObject(chat.content);
   return parsed && typeof parsed === 'object' ? parsed : null;
 }

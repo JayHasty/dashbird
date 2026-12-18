@@ -6,6 +6,27 @@ import { nativeEdiblePlantEventsNear } from '../lib/native-edible-plants-near.js
 import { fetchFallingFruitRowsNear } from '../lib/falling-fruit-near.js';
 import { wildFoodTypeSubtitleFromLabel } from '../lib/wild-food-type-subtitle.js';
 
+/**
+ * Keep the in-season California bay nut on the strip if nearer map points fill the cap.
+ * @param {Array<{ label?: string }>} items
+ * @param {Array<{ inMonth?: boolean, plantLabel?: string, refUrl?: string }>} nativeEvents
+ * @param {number} maxTotal
+ */
+function pinInSeasonBayNut(items, nativeEvents, maxTotal) {
+  const hit = nativeEvents.find(
+    (e) => e.inMonth && /california bay nut/i.test(String(e.plantLabel || '')),
+  );
+  if (!hit) return items;
+  if (items.some((it) => it.label === hit.plantLabel)) return items;
+  const row = {
+    earthType: 'wild_edible',
+    label: hit.plantLabel,
+    detailLine: wildFoodTypeSubtitleFromLabel(hit.plantLabel),
+    forecastUrl: /^https?:\/\//i.test(hit.refUrl) ? hit.refUrl : undefined,
+  };
+  return [row, ...items].slice(0, maxTotal);
+}
+
 const router = Router();
 
 router.get('/', async (req, res) => {
@@ -88,7 +109,8 @@ router.get('/', async (req, res) => {
     }
 
     pairs.sort((a, b) => a.sort - b.sort || a.item.label.localeCompare(b.item.label));
-    const items = pairs.slice(0, maxTotal).map((p) => p.item);
+    let items = pairs.slice(0, maxTotal).map((p) => p.item);
+    items = pinInSeasonBayNut(items, nativeEvents, maxTotal);
 
     res.setHeader('Cache-Control', 'private, max-age=1800');
     res.json({

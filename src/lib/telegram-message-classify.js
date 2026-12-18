@@ -1,8 +1,8 @@
 /**
  * Classify Dashbird Telegram intake messages: event | todo | note | contact | company.
- * Text and photos use Claude Haiku. Voice transcription still uses OpenRouter Whisper.
+ * Text and photos use the OpenRouter free-model chain. Voice transcription still uses Whisper.
  */
-import { anthropicApiKey, anthropicChat } from './anthropic-chat.js';
+import { freeModelChat, freeModelConfigured } from './free-model-chat.js';
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 
 const DEFAULT_TEXT_MODEL = 'google/gemma-4-31b-it:free';
@@ -168,7 +168,7 @@ function openRouterKey(env = process.env) {
 }
 
 function textKey(env = process.env) {
-  return anthropicApiKey(env);
+  return freeModelConfigured(env) ? '1' : '';
 }
 
 /**
@@ -639,13 +639,13 @@ export async function classifyTelegramMessage(text, env = process.env) {
     };
   }
 
-  const chat = await anthropicChat(
+  const chat = await freeModelChat(
     env,
     [
       { role: 'system', content: CLASSIFY_SYSTEM },
       { role: 'user', content: body.slice(0, 4000) },
     ],
-    { maxTokens: 1024, temperature: 0.1, timeoutMs: 45_000 },
+    { maxTokens: 1024, temperature: 0.1, timeoutMs: 45_000, json: true, xTitle: 'dashbird-telegram-classify' },
   );
   if (!chat.ok) return { ok: false, error: chat.error };
   const parsed = extractJsonObject(chat.content);
@@ -725,10 +725,10 @@ export function looksLikeFlyerPerformerLineup(contacts) {
 export async function classifyTelegramImage(dataUrl, caption = '', env = process.env) {
   const url = String(dataUrl || '').trim();
   if (!url.startsWith('data:image/')) return { ok: false, error: 'invalid_image' };
-  if (!textKey(env)) return { ok: false, error: 'anthropic_not_configured' };
+  if (!textKey(env)) return { ok: false, error: 'openrouter_not_configured' };
 
   const cap = String(caption || '').trim().slice(0, 1000);
-  const chat = await anthropicChat(
+  const chat = await freeModelChat(
     env,
     [
       { role: 'system', content: IMAGE_CLASSIFY_SYSTEM },
@@ -745,7 +745,7 @@ export async function classifyTelegramImage(dataUrl, caption = '', env = process
         ],
       },
     ],
-    { maxTokens: 4096, temperature: 0.1, timeoutMs: 90_000 },
+    { maxTokens: 4096, temperature: 0.1, timeoutMs: 90_000, json: true, xTitle: 'dashbird-telegram-classify' },
   );
   if (!chat.ok) return { ok: false, error: chat.error };
   const parsed = extractJsonObject(chat.content);

@@ -24,7 +24,9 @@ import {
 } from '../lib/mobile-history.js';
 import { addSceneToken } from '../lib/network-scene-tokens.js';
 import { openShareContactInfoDialog } from '../lib/network-share-contact.js?v=share-contact-1';
+import { mountContactIngestControls } from '../lib/network-add-contacts-dialog.js?v=contact-ingest-20261217a';
 import { notifyContactTasksChanged, onContactTaskDone } from '../lib/task-bridge.js';
+import { mountReviewStar } from '../lib/network-review-star.js';
 
 const RELATIONSHIP_STATUSES = [
   'Lead',
@@ -636,6 +638,7 @@ export function mountNetworkContactsMobile(root) {
   function filteredByPeopleFilters(listIn = contacts) {
     return listIn.filter((c) => {
       if (c.intakeReviewed === false) return true;
+      if (c.reviewStar === true) return true;
       if (peopleFilters.kinds.length) {
         const kinds = Array.isArray(c.kinds) ? c.kinds.map((k) => String(k).toLowerCase()) : [];
         const want = peopleFilters.kinds.map((k) => k.toLowerCase());
@@ -719,6 +722,9 @@ export function mountNetworkContactsMobile(root) {
         const bAt = String(b.createdAt || '');
         if (aAt !== bAt) return bAt.localeCompare(aAt);
       }
+      const aStar = a.reviewStar === true;
+      const bStar = b.reviewStar === true;
+      if (aStar !== bStar) return aStar ? -1 : 1;
       return compareContactSearchNameRank(a, b, needle);
     });
   }
@@ -948,7 +954,7 @@ export function mountNetworkContactsMobile(root) {
       backdrop.setAttribute('role', 'presentation');
 
       const sheet = document.createElement('div');
-      sheet.className = 'mobile-network__sheet';
+      sheet.className = 'mobile-network__sheet mobile-network__sheet--tall';
       sheet.setAttribute('role', 'dialog');
       sheet.setAttribute('aria-modal', 'true');
       sheet.setAttribute('aria-label', 'New contact');
@@ -966,7 +972,9 @@ export function mountNetworkContactsMobile(root) {
 
       const form = document.createElement('form');
       form.className = 'mobile-network__form';
+      form.noValidate = true;
 
+      const ingest = mountContactIngestControls(form);
       const nameField = field('Name', 'displayName', '', { placeholder: 'Full name' });
       const kindsBox = document.createElement('div');
       kindsBox.className = 'mobile-network__checks';
@@ -987,10 +995,25 @@ export function mountNetworkContactsMobile(root) {
       }
 
       form.append(
+        ingest.root,
         nameField,
         field('Nickname', 'nickname', ''),
+        field(NETWORK_LABELS.aliases, 'aliases', '', { placeholder: 'Comma-separated' }),
         field(NETWORK_LABELS.organization, 'org', ''),
+        field('Title', 'title', ''),
         field(NETWORK_LABELS.location, 'location', ''),
+        field('Address', 'address', ''),
+        field('Phone', 'phone', '', { type: 'tel' }),
+        field('Office phone', 'officePhone', '', { type: 'tel' }),
+        field('Email', 'email', '', { type: 'email' }),
+        field('Signal', 'signal', ''),
+        field('WhatsApp', 'whatsapp', ''),
+        field('FB Messenger', 'messenger', ''),
+        field('LinkedIn', 'linkedin', ''),
+        field('Other', 'other', ''),
+        field('Links', 'urls', '', { rows: 2, placeholder: 'One per line' }),
+        field('How we met', 'howWeMet', '', { rows: 3 }),
+        field('Notes', 'notes', '', { rows: 3 }),
         field('Relationship', 'relationshipStatus', '', { options: relationshipOptions }),
         field('Status', 'rating', '', { options: RATINGS }),
         kindsBox,
@@ -1013,6 +1036,7 @@ export function mountNetworkContactsMobile(root) {
       function finish(body) {
         if (settled) return;
         settled = true;
+        ingest.abort();
         document.removeEventListener('keydown', onKey);
         backdrop.remove();
         resolve(body);
@@ -1038,14 +1062,52 @@ export function mountNetworkContactsMobile(root) {
         const kinds = ['friend', 'organizer', 'business', 'family'].filter(
           (k) => form.querySelector(`[name="kind-${k}"]`)?.checked,
         );
+        const channelPairs = [
+          ['phone', 'phone'],
+          ['officePhone', 'office_phone'],
+          ['email', 'email'],
+          ['signal', 'signal'],
+          ['whatsapp', 'whatsapp'],
+          ['messenger', 'messenger'],
+          ['linkedin', 'linkedin'],
+          ['other', 'other'],
+        ];
+        const preferredContactMethods = channelPairs
+          .filter(([name]) => String(fd.get(name) || '').trim())
+          .map(([, method]) => method);
+        const urls = String(fd.get('urls') || '')
+          .split(/\n+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const aliases = String(fd.get('aliases') || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
         finish({
           displayName,
           nickname: String(fd.get('nickname') || '').trim(),
+          aliases,
           org: String(fd.get('org') || '').trim(),
+          title: String(fd.get('title') || '').trim(),
           location: String(fd.get('location') || '').trim(),
+          address: String(fd.get('address') || '').trim(),
           relationshipStatus: String(fd.get('relationshipStatus') || '').trim(),
           rating: String(fd.get('rating') || '').trim(),
+          howWeMet: String(fd.get('howWeMet') || '').trim(),
+          notes: String(fd.get('notes') || '').trim(),
           kinds: kinds.length ? kinds : ['friend'],
+          preferredContactMethods,
+          channels: {
+            email: String(fd.get('email') || '').trim() || null,
+            phone: String(fd.get('phone') || '').trim() || null,
+            officePhone: String(fd.get('officePhone') || '').trim() || null,
+            signal: String(fd.get('signal') || '').trim() || null,
+            whatsapp: String(fd.get('whatsapp') || '').trim() || null,
+            messenger: String(fd.get('messenger') || '').trim() || null,
+            linkedin: String(fd.get('linkedin') || '').trim() || null,
+            other: String(fd.get('other') || '').trim() || null,
+            urls,
+          },
         });
       });
 
@@ -1143,8 +1205,41 @@ export function mountNetworkContactsMobile(root) {
   }
 
   /**
+   * Clear the temporary review star. Does not change biography or notes.
    * @param {string} contactId
+   * @param {(contact: object) => void} [onUpdated]
    */
+  function clearReviewStar(contactId, onUpdated) {
+    const idx = contacts.findIndex((x) => x.id === contactId);
+    if (idx < 0 || contacts[idx]?.reviewStar !== true) return null;
+    const prevReason = contacts[idx].reviewStarReason || null;
+    const next = { ...contacts[idx], reviewStar: false, reviewStarReason: null };
+    contacts[idx] = next;
+    if (typeof onUpdated === 'function') onUpdated(next);
+    else if (detailPane.hidden) renderList();
+    void fetch(`/api/network/contacts/${encodeURIComponent(contactId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reviewStar: false, reviewStarReason: null }),
+    })
+      .then(async (r) => {
+        const j = await r.json().catch(() => ({}));
+        const i = contacts.findIndex((x) => x.id === contactId);
+        if (!r.ok || j.ok === false) {
+          if (i >= 0) {
+            contacts[i] = { ...contacts[i], reviewStar: true, reviewStarReason: prevReason };
+          }
+        } else if (j?.contact && i >= 0) {
+          contacts[i] = j.contact;
+        }
+        const latest = i >= 0 ? contacts[i] : next;
+        if (typeof onUpdated === 'function') onUpdated(latest);
+        else if (detailPane.hidden) renderList();
+      })
+      .catch(() => {});
+    return next;
+  }
+
   function acknowledgeIntakeReview(contactId) {
     const idx = contacts.findIndex((x) => x.id === contactId);
     if (idx < 0) return;
@@ -1219,7 +1314,16 @@ export function mountNetworkContactsMobile(root) {
     titles.className = 'mobile-network__detail-titles';
     const nameEl = document.createElement('h2');
     nameEl.className = 'mobile-network__detail-name';
-    nameEl.textContent = contactName(current);
+    function paintDetailName() {
+      nameEl.textContent = contactName(current);
+      mountReviewStar(nameEl, current, () => {
+        clearReviewStar(current.id, (latest) => {
+          if (latest && latest.id === current.id) current = latest;
+          paintDetailName();
+        });
+      });
+    }
+    paintDetailName();
     const sub = document.createElement('p');
     sub.className = 'mobile-network__detail-sub';
     const subText = contactSub(current);
@@ -1805,7 +1909,7 @@ export function mountNetworkContactsMobile(root) {
         if (idx >= 0) contacts[idx] = current;
         notifyContactTasksChanged();
         dirty = false;
-        nameEl.textContent = contactName(current);
+        paintDetailName();
         const nextSub = contactSub(current);
         if (nextSub) {
           sub.hidden = false;
@@ -1885,6 +1989,7 @@ export function mountNetworkContactsMobile(root) {
       const name = document.createElement('div');
       name.className = 'mobile-network__row-name';
       name.textContent = contactName(c);
+      mountReviewStar(name, c, () => clearReviewStar(c.id));
       const subEl = document.createElement('div');
       subEl.className = 'mobile-network__row-sub';
       const subText = contactSub(c);
@@ -1893,7 +1998,7 @@ export function mountNetworkContactsMobile(root) {
       body.append(name, subEl);
       li.append(check, avatarWrap, body);
       li.addEventListener('click', (e) => {
-        if (e.target instanceof Element && e.target.closest('.mobile-network__row-select')) return;
+        if (e.target instanceof Element && e.target.closest('.mobile-network__row-select, .network-review-star')) return;
         showDetail(c);
       });
       list.append(li);

@@ -482,6 +482,7 @@ export async function researchTravelBrief(event, env = process.env) {
   );
 
   if (!ai.ok || !ai.parsed || typeof ai.parsed !== 'object') {
+    console.warn(`[events] travel brief model failed (${ai.error || 'summarize_failed'})`);
     return {
       ...base,
       nwsAlerts,

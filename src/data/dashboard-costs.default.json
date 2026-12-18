@@ -38,12 +38,12 @@
     {
       "id": "anthropic",
       "label": "Anthropic",
-      "usedFor": "AI (Daily Summary, enrich, Tool Library, Telegram)",
+      "usedFor": "Unused. Chat moved to OpenRouter free models.",
       "category": "AI features",
       "cadence": "usage",
-      "weeklyUsd": 1,
-      "monthlyBudgetUsd": 5,
-"notes": "Claude Haiku for summaries, news blurbs, network enrich, Telegram text/photo, and Signal group event posts. Voice transcription still uses OpenRouter until that account is canceled.",
+      "weeklyUsd": 0,
+      "monthlyBudgetUsd": null,
+      "notes": "Chat, photos, mail summaries, news blurbs, and Network enrich use the OpenRouter free chain (Gemma 4 31B, then Nemotron). This Claude line is no longer spent on those. Video Library stays on the separate Anthropic line. Voice transcription stays on OpenRouter Whisper.",
       "active": true
     },
     {

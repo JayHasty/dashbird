@@ -12,6 +12,9 @@ import {
   normalizeLocalTime,
 } from './events-filter-ui.js?v=big-events-filter-1';
 import { formatEventCardWhen } from '../lib/event-card-when.js';
+import { repairAnnouncementEventDates } from '../lib/event-announcement-repair.js?v=bonobofest-detail-3';
+import { buildEventDetailBody } from '../lib/event-detail-body.js?v=bonobofest-detail-3';
+import { isManualCalendarEvent, openManualEventAdd } from '../lib/events-manual-add.js';
 
 const EVENTS_CACHE_KEY = 'events-finder:events';
 const EVENTS_CACHE_MAX_MS = 6 * 60 * 60 * 1000;
@@ -555,7 +558,17 @@ export function mountEventsFinderMobile(root) {
   jobsBtn.setAttribute('aria-label', 'Open job watch');
   jobsBtn.title = 'Open job watch';
 
-  toolbar.append(filterToggle, viewBtn, jobsBtn);
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'mobile-events__view-toggle mobile-events__add';
+  addBtn.textContent = 'Add event';
+  addBtn.setAttribute('aria-label', 'Add an event');
+  addBtn.title = 'Add an event by hand';
+  addBtn.addEventListener('click', () => {
+    openManualEventAdd({ onSaved: () => loadEvents() });
+  });
+
+  toolbar.append(filterToggle, addBtn, viewBtn, jobsBtn);
 
   const filterPanel = document.createElement('div');
   filterPanel.className = 'mobile-events__filters';
@@ -2514,8 +2527,9 @@ export function mountEventsFinderMobile(root) {
    * @param {HTMLElement} displayEl
    * @param {object} ev
    * @param {HTMLElement} headEl
+   * @param {() => void} [onActivate] single click / tap after the rename gesture
    */
-  function attachTitleEdit(displayEl, ev, headEl) {
+  function attachTitleEdit(displayEl, ev, headEl, onActivate) {
     const eventId = String(ev.id || '').trim();
     if (!eventId) return;
     const baseTitle = String(ev.title || '').trim() || 'Untitled event';
@@ -2581,7 +2595,6 @@ export function mountEventsFinderMobile(root) {
       });
     };
 
-    const eventUrl = String(ev.url || '').trim();
     let lastPointerType = 'mouse';
     let longPressed = false;
     /** @type {ReturnType<typeof setTimeout> | null} */
@@ -2624,23 +2637,34 @@ export function mountEventsFinderMobile(root) {
     displayEl.addEventListener('pointercancel', cancelPress);
 
     displayEl.addEventListener('click', (e) => {
-      // Long-press on a link would otherwise navigate on release.
+      // Long-press opens the rename field; don't also open the detail sheet.
       if (longPressed) {
         e.preventDefault();
         e.stopPropagation();
         longPressed = false;
         return;
       }
-      // Mouse: defer opening briefly so a double-click edits instead of opening a tab.
-      if (lastPointerType === 'mouse' && eventUrl) {
+      // Mouse: defer so a double-click edits instead of opening the sheet.
+      if (lastPointerType === 'mouse') {
         e.preventDefault();
         e.stopPropagation();
         cancelOpen();
         openTimer = setTimeout(() => {
           openTimer = null;
-          window.open(eventUrl, '_blank', 'noopener,noreferrer');
+          onActivate?.();
         }, 220);
       }
+    });
+  }
+
+  /**
+   * Card tap opens this sheet. External pages are real anchors inside it.
+   * @param {object} ev
+   */
+  function openEventDetail(ev) {
+    openConferencePopout({
+      title: String(ev?.title || 'Event'),
+      body: buildEventDetailBody(ev),
     });
   }
 
@@ -3438,15 +3462,11 @@ export function mountEventsFinderMobile(root) {
     const baseTitle = String(ev.title || '').trim() || 'Untitled event';
     const displayTitle =
       (eventId && titleOverrides[eventId] ? titleOverrides[eventId] : '') || baseTitle;
-    const title = document.createElement(eventUrl ? 'a' : 'h3');
+    const title = document.createElement('h3');
     title.className = 'mobile-events__title';
     title.textContent = displayTitle;
-    if (eventUrl && title instanceof HTMLAnchorElement) {
-      title.href = eventUrl;
-      title.target = '_blank';
-      title.rel = 'noopener noreferrer';
-    }
-    if (eventId) attachTitleEdit(title, ev, head);
+    const openDetail = () => openEventDetail(ev);
+    if (eventId) attachTitleEdit(title, ev, head, openDetail);
 
     const favBtn = document.createElement('button');
     favBtn.type = 'button';
@@ -3602,12 +3622,11 @@ export function mountEventsFinderMobile(root) {
     row.append(icon, body);
     card.append(row);
 
-    if (eventUrl) {
-      card.addEventListener('click', (e) => {
-        if (e.target instanceof Element && e.target.closest('a, button, label, input')) return;
-        window.open(eventUrl, '_blank', 'noopener,noreferrer');
-      });
-    }
+    card.addEventListener('click', (e) => {
+      if (e.target instanceof Element && e.target.closest('a, button, label, input, textarea')) return;
+      if (head.dataset.editing === '1') return;
+      openDetail();
+    });
     return card;
   }
 
@@ -3666,19 +3685,34 @@ export function mountEventsFinderMobile(root) {
      */
     function passesClientFilters(ev) {
       const telegramIntake = isTelegramIntakeEvent(ev);
-      if (!telegramIntake && !allChecked && !selected.has(eventCityLabel(ev).toLowerCase())) return false;
-      if (!selectedDates.size && (telegramIntake || earliestMins == null)) return true;
+      const pinned = telegramIntake || isManualCalendarEvent(ev);
+      if (!pinned && !allChecked && !selected.has(eventCityLabel(ev).toLowerCase())) return false;
+      if (!selectedDates.size && (pinned || earliestMins == null)) return true;
       const local = eventLocalDayAndMinutes(ev?.start);
       if (selectedDates.size) {
         if (!local?.day || !selectedDates.has(local.day)) return false;
       }
-      if (!telegramIntake && earliestMins != null) {
+      if (!pinned && earliestMins != null) {
         if (local == null || local.minutes < earliestMins) return false;
       }
       return true;
     }
 
-    const mainEvents = (Array.isArray(data?.events) ? data.events : []).filter((ev) => {
+    const repairedPool = repairAnnouncementEventDates([
+      ...(Array.isArray(data?.events) ? data.events : []),
+      ...(Array.isArray(data?.skippedEvents) ? data.skippedEvents : []),
+      ...(Array.isArray(taste?.skippedEvents) ? taste.skippedEvents : []),
+    ]);
+    const repairedById = new Map(
+      repairedPool.map((ev) => [String(ev?.id || ''), ev]),
+    );
+    const sourceEvents = (Array.isArray(data?.events) ? data.events : []).map(
+      (ev) => repairedById.get(String(ev?.id || '')) || ev,
+    );
+    const sourceSkipped = (Array.isArray(data?.skippedEvents) ? data.skippedEvents : []).map(
+      (ev) => repairedById.get(String(ev?.id || '')) || ev,
+    );
+    const mainEvents = sourceEvents.filter((ev) => {
       if (isTelegramIntakeEvent(ev)) return true;
       const skippedPool = [
         ...(Array.isArray(data?.skippedEvents) ? data.skippedEvents : []),
@@ -3686,10 +3720,10 @@ export function mountEventsFinderMobile(root) {
       ];
       return !eventMatchesSkippedLocal(ev, skippedPool);
     });
-    const skippedList = Array.isArray(data?.skippedEvents)
-      ? data.skippedEvents
+    const skippedList = sourceSkipped.length
+      ? sourceSkipped
       : Array.isArray(taste?.skippedEvents)
-        ? taste.skippedEvents
+        ? taste.skippedEvents.map((ev) => repairedById.get(String(ev?.id || '')) || ev)
         : [];
     const pool = showSkipped ? skippedList : mainEvents;
     const events = pool.filter(passesClientFilters);
