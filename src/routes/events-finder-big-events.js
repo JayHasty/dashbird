@@ -33,6 +33,7 @@ import {
   fetchEventLogisticsWeather,
 } from '../lib/events-finder-travel-logistics.js';
 import { lookupEventCityOnline } from '../lib/events-finder-city-lookup.js';
+import { ensureMidwinterDreamBigEvent } from '../lib/events-finder-midwinter-dream.js';
 import {
   getFlightModule,
   upsertFlightModule,
@@ -77,6 +78,9 @@ router.use(
 /** GET the current tracked Big Events table. */
 router.get('/', async (_req, res) => {
   try {
+    await ensureMidwinterDreamBigEvent(process.env).catch((e) => {
+      console.warn('[midwinter-dream] seed failed:', e?.message || e);
+    });
     const criteria = await loadEventsFinderCriteria();
     const pack = await loadConferenceHeadsUp(criteria.conferenceWatchlist, new Date(), process.env);
     res.setHeader('Cache-Control', 'private, no-store');

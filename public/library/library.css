@@ -806,6 +806,15 @@ html.is-embed .topbar {
   margin-left: auto;
 }
 
+.floating-watch {
+  position: fixed;
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 30;
+  min-width: 76px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
 .list-heading strong {
   color: var(--text);
 }
@@ -1150,7 +1159,7 @@ body.feed-open {
 }
 
 .feed__text {
-  max-height: 7.5rem;
+  max-height: 40vh;
   margin: 0.35rem 0 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -1159,6 +1168,36 @@ body.feed-open {
   white-space: pre-wrap;
   pointer-events: auto;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.feed__text.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.feed__more {
+  display: inline-block;
+  margin: 0.15rem 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.72);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 650;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.feed__more[hidden] {
+  display: none;
+}
+
+.feed__caption.is-collapsed .feed__tags {
+  display: none;
 }
 
 .feed__tags {

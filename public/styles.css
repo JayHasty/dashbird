@@ -21430,14 +21430,18 @@ body.dev-request-view-open {
 
 .dev-request-mobile-fab {
   position: fixed;
-  right: 14px;
+  right: 0;
   bottom: calc(56px + env(safe-area-inset-bottom, 0px));
   z-index: 9998;
-  min-width: 44px;
-  height: 44px;
-  padding: 0 12px;
+  width: 26px;
+  min-width: 26px;
+  height: 64px;
+  padding: 6px 2px;
   border: 1px solid rgba(212, 165, 116, 0.45);
-  border-radius: 22px;
+  border-right: 0;
+  border-radius: 9px 0 0 9px;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
   background: #332418;
   color: #d4a574;
   font-size: 12px;
@@ -21449,14 +21453,18 @@ body.dev-request-view-open {
 
 .daily-scratch-mobile-fab {
   position: fixed;
-  right: 14px;
-  bottom: calc(56px + 44px + 10px + env(safe-area-inset-bottom, 0px));
+  right: 0;
+  bottom: calc(56px + 64px + 8px + env(safe-area-inset-bottom, 0px));
   z-index: 9998;
-  min-width: 44px;
-  height: 44px;
-  padding: 0 12px;
+  width: 26px;
+  min-width: 26px;
+  height: 64px;
+  padding: 6px 2px;
   border: 1px solid rgba(111, 217, 138, 0.45);
-  border-radius: 22px;
+  border-right: 0;
+  border-radius: 9px 0 0 9px;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
   background: #14281c;
   color: #6fd98a;
   font-size: 12px;

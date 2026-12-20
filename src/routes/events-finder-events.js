@@ -76,6 +76,7 @@ import {
 import { isTelegramIntakeEvent } from '../lib/events-finder-telegram.js';
 import { isSignalIntakeEvent } from '../lib/events-finder-signal-message.js';
 import { isManualCalendarEvent } from '../lib/manual-calendar-events.js';
+import { ensureMidwinterDreamBigEvent } from '../lib/events-finder-midwinter-dream.js';
 
 const router = Router();
 
@@ -431,6 +432,9 @@ function scheduleEventsFinderIngest(opts) {
  */
 router.get('/', async (req, res) => {
   try {
+    await ensureMidwinterDreamBigEvent(process.env).catch((e) => {
+      console.warn('[midwinter-dream] seed failed:', e?.message || e);
+    });
     const criteria = await loadEventsFinderCriteria();
     const geo = await resolveEventsFinderGeo(process.env);
     const timeZone =

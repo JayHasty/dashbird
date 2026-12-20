@@ -16,6 +16,7 @@ export function mountDevRequestMobile() {
   fab.className = 'dev-request-mobile-fab';
   fab.setAttribute('aria-label', 'Submit dev request');
   fab.textContent = 'Dev';
+  fab.title = 'Dev request';
 
   const backdrop = document.createElement('div');
   backdrop.className = 'dev-request-mobile-backdrop';

@@ -59,6 +59,7 @@ const state = {
   feedIndex: 0,
   feedSound: true,
 };
+let pendingRevealId = '';
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -387,7 +388,7 @@ function card(item, view) {
   }
   actions.append(buttons);
 
-  const article = el('article', { class: 'card' }, [body, actions]);
+  const article = el('article', { class: 'card', 'data-id': String(item.id) }, [body, actions]);
   return article;
 }
 
@@ -531,16 +532,7 @@ function renderKept() {
     lead.append(plural(state.keptTotal, 'video', 'videos'));
   }
   if (filtered || canWatch) heading.append(lead);
-  if (canWatch) {
-    heading.append(
-      el('button', {
-        class: 'btn btn--primary list-heading__watch',
-        type: 'button',
-        text: 'Watch',
-        onclick: openFeed,
-      }),
-    );
-  }
+  syncFloatingWatch(canWatch && state.tab === 'kept');
 
   const list = $('kept-list');
   list.replaceChildren();
@@ -1068,17 +1060,105 @@ function feedCaption(item) {
   const who = item.creatorHandle ? `@${item.creatorHandle}` : String(item.creatorName || '').trim();
   const text = feedText(item);
   const tags = feedTags(item);
-  return el('div', { class: 'feed__caption' }, [
+  const textEl = text ? el('p', { class: 'feed__text is-clamped', text }) : null;
+  const more = el('button', {
+    class: 'feed__more',
+    type: 'button',
+    text: 'more',
+    'aria-expanded': 'false',
+    hidden: true,
+  });
+  const tagsEl = tags.length
+    ? el(
+        'div',
+        { class: 'feed__tags' },
+        tags.map((/** @type {string} */ tag) => el('span', { class: 'feed__tag', text: tag })),
+      )
+    : null;
+  const caption = el('div', { class: 'feed__caption is-collapsed' }, [
     who ? el('p', { class: 'feed__who', text: who }) : null,
-    text ? el('p', { class: 'feed__text', text }) : null,
-    tags.length
-      ? el(
-          'div',
-          { class: 'feed__tags' },
-          tags.map((/** @type {string} */ tag) => el('span', { class: 'feed__tag', text: tag })),
-        )
-      : null,
+    textEl,
+    more,
+    tagsEl,
   ]);
+
+  more.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const expanded = caption.classList.toggle('is-expanded');
+    caption.classList.toggle('is-collapsed', !expanded);
+    textEl?.classList.toggle('is-clamped', !expanded);
+    more.textContent = expanded ? 'less' : 'more';
+    more.setAttribute('aria-expanded', String(expanded));
+  });
+
+  if (textEl) {
+    requestAnimationFrame(() => {
+      const overflows = textEl.scrollHeight > textEl.clientHeight + 1 || text.length > 90 || text.includes('\n');
+      const longTags = Boolean(tagsEl) && text.length + tags.join(' ').length > 110;
+      if (overflows || longTags || text.split('\n').length > 2) more.hidden = false;
+      else caption.classList.remove('is-collapsed');
+    });
+  } else if (tagsEl && tags.join(' ').length > 80) {
+    more.hidden = false;
+  } else {
+    caption.classList.remove('is-collapsed');
+  }
+  return caption;
+}
+
+/** Floating Watch control that stays in the corner while the list scrolls. */
+function syncFloatingWatch(show) {
+  let btn = document.getElementById('floating-watch');
+  if (!show || state.feedOpen) {
+    btn?.remove();
+    return;
+  }
+  if (btn) return;
+  btn = el('button', {
+    id: 'floating-watch',
+    class: 'btn btn--primary floating-watch',
+    type: 'button',
+    text: 'Watch',
+    onclick: () => openFeed(),
+  });
+  document.body.append(btn);
+}
+
+/**
+ * The library card that is most visible on screen, so Watch opens that video.
+ * @returns {string}
+ */
+function visibleListVideoId() {
+  const cards = [...document.querySelectorAll('#kept-list .card[data-id]')];
+  const vh = window.innerHeight || document.documentElement.clientHeight;
+  let bestId = '';
+  let bestVisible = 0;
+  for (const card of cards) {
+    const rect = card.getBoundingClientRect();
+    const visible = Math.min(rect.bottom, vh) - Math.max(rect.top, 0);
+    if (visible > bestVisible) {
+      bestVisible = visible;
+      bestId = card.getAttribute('data-id') || '';
+    }
+  }
+  return bestId;
+}
+
+/**
+ * Scroll the list so the video that was on screen in Watch is on screen again.
+ * @param {string} id
+ */
+async function revealListVideo(id) {
+  if (!id) return;
+  for (let i = 0; i < 20; i += 1) {
+    if (document.querySelector(`#kept-list .card[data-id="${CSS.escape(id)}"]`)) break;
+    if (state.kept.length >= state.keptTotal) break;
+    const before = state.kept.length;
+    await loadKept(true);
+    if (state.kept.length === before) break;
+  }
+  const card = document.querySelector(`#kept-list .card[data-id="${CSS.escape(id)}"]`);
+  card?.scrollIntoView({ block: 'center', behavior: 'auto' });
 }
 
 /**
@@ -1252,22 +1332,37 @@ function renderFeed() {
  */
 function closeFeed(fromPop = false) {
   if (!state.feedOpen) return;
+  const current = state.feed[state.feedIndex];
+  const currentId = current ? String(current.id) : '';
   state.feedOpen = false;
   state.feed = [];
   document.getElementById('feed')?.remove();
   document.body.classList.remove('feed-open');
   document.removeEventListener('keydown', onFeedKey);
-  if (!fromPop && history.state?.libraryFeed) history.back();
+  syncFloatingWatch(state.kept.length > 0 && state.tab === 'kept');
+  if (!fromPop && history.state?.libraryFeed) {
+    pendingRevealId = currentId;
+    history.back();
+    return;
+  }
+  void revealListVideo(currentId);
 }
 
 function openFeed() {
   if (!state.kept.length || state.feedOpen) return;
+  const visibleId = visibleListVideoId();
   state.feedOpen = true;
   state.feed = state.kept.map((item) => ({ ...item }));
-  state.feedIndex = 0;
+  const start = visibleId ? state.feed.findIndex((item) => String(item.id) === visibleId) : 0;
+  state.feedIndex = start >= 0 ? start : 0;
   state.feedSound = true;
   history.pushState({ libraryFeed: 1 }, '');
+  document.getElementById('floating-watch')?.remove();
   renderFeed();
+  const scroller = document.getElementById('feed-scroller');
+  if (scroller && state.feedIndex > 0) {
+    scroller.scrollTop = state.feedIndex * (scroller.clientHeight || window.innerHeight);
+  }
   document.addEventListener('keydown', onFeedKey);
   syncFeedPlayback();
   void fillFeed();
@@ -1421,10 +1516,12 @@ function init() {
   $('tab-kept').addEventListener('click', () => {
     state.tab = 'kept';
     renderTabs();
+    syncFloatingWatch(state.kept.length > 0 && !state.feedOpen);
   });
   $('tab-rejected').addEventListener('click', () => {
     state.tab = 'rejected';
     renderTabs();
+    syncFloatingWatch(false);
   });
 
   let searchTimer = 0;
@@ -1439,7 +1536,15 @@ function init() {
     if (!document.hidden) void refreshAll().catch(() => {});
   });
   window.addEventListener('popstate', () => {
-    if (state.feedOpen) closeFeed(true);
+    if (state.feedOpen) {
+      closeFeed(true);
+      return;
+    }
+    if (pendingRevealId) {
+      const id = pendingRevealId;
+      pendingRevealId = '';
+      requestAnimationFrame(() => void revealListVideo(id));
+    }
   });
 
   renderTabs();
