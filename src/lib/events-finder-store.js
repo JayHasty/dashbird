@@ -514,6 +514,21 @@ function samePhysicalPlace(a, b) {
  * @param {{ timeZone?: string }} [opts]
  * @returns {{ events: object[], removed: number, removedSameDay: number, removedByUrl: number, removedSameSlot: number, removedSeries: number }}
  */
+/**
+ * Two events pulled separately from the same newsletter or Signal post stay
+ * separate when their titles differ.
+ * @param {object} a
+ * @param {object} b
+ */
+function distinctEventsFromSamePost(a, b) {
+  const groupA = String(a?.raw?.multiEventGroup || '');
+  const groupB = String(b?.raw?.multiEventGroup || '');
+  if (!groupA || groupA !== groupB) return false;
+  const titleA = eventListingTitleKey(a?.title);
+  const titleB = eventListingTitleKey(b?.title);
+  return Boolean(titleA && titleB && titleA !== titleB);
+}
+
 export function dedupeEventsByNameAndDate(events, opts = {}) {
   const list = Array.isArray(events) ? events : [];
   const timeZone =
@@ -665,6 +680,7 @@ function collapseNestedSameDayTitles(events, mergePreferred, timeZone) {
     for (const event of bucket) {
       const name = eventListingTitleKey(/** @type {{ title?: unknown }} */ (event).title);
       const hit = winners.find((prev) => {
+        if (distinctEventsFromSamePost(prev, event)) return false;
         const other = eventListingTitleKey(/** @type {{ title?: unknown }} */ (prev).title);
         return other !== name && (other.includes(name) || name.includes(other));
       });
@@ -715,6 +731,7 @@ function collapseSameTimeAndPlace(events, mergePreferred, timeZone) {
     for (let i = 0; i < items.length; i += 1) {
       for (let j = i + 1; j < items.length; j += 1) {
         if (!samePhysicalPlace(items[i].place, items[j].place)) continue;
+        if (distinctEventsFromSamePost(items[i].event, items[j].event)) continue;
         const left = find(i);
         const right = find(j);
         if (left !== right) parent[right] = left;

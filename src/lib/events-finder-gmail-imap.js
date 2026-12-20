@@ -10,6 +10,7 @@ import {
   normalizeGmailAddress,
 } from './events-finder-gmail.js';
 import { cleanEmailPlainText } from './email-plain-text.js';
+import { expandGmailMessagesWithMultipleEvents } from './events-finder-multi-event.js';
 import {
   eventsIngestWindowDays,
   filterEventsToIngestWindow,
@@ -145,6 +146,8 @@ export async function fetchGmailEventsViaImap(email, appPassword, env = process.
   try {
     /** @type {ReturnType<typeof eventsFromGmailMessage>} */
     const events = [];
+    /** @type {Array<{ message: any, events: any[], idPrefix: string, subject: string }>} */
+    const messageEntries = [];
     const seenMessageIds = new Set();
     let scanned = 0;
 
@@ -194,7 +197,15 @@ export async function fetchGmailEventsViaImap(email, appPassword, env = process.
               parsed,
               envelope: null,
             });
-            events.push(...eventsFromGmailMessage(shaped, 'America/Los_Angeles', { mailbox: address }));
+            const messageEvents = eventsFromGmailMessage(shaped, 'America/Los_Angeles', { mailbox: address });
+            events.push(...messageEvents);
+            const uidKey = mailboxName === 'INBOX' ? String(uid) : `newsletters:${uid}`;
+            messageEntries.push({
+              message: shaped,
+              events: messageEvents,
+              idPrefix: `gmail:${address}:${uidKey}`,
+              subject: String(parsed?.subject || ''),
+            });
           } catch (e) {
             // One poison invite (bad TZID, broken MIME) must not zero the mailbox.
             console.warn(
@@ -211,6 +222,9 @@ export async function fetchGmailEventsViaImap(email, appPassword, env = process.
         }
       }
     }
+
+    const expanded = await expandGmailMessagesWithMultipleEvents(messageEntries, env);
+    events.splice(0, events.length, ...expanded.events);
 
     const windowDays =
       opts.windowDays

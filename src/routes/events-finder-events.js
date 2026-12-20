@@ -112,6 +112,17 @@ async function upsertLiveBatch(events, criteria, timeZone, skipped) {
     const result = upsertEventsFinderEvents(batch, process.env);
     upserted = result.upserted;
     skippedCount = result.skipped;
+    const keptIds = new Set(batch.map((ev) => String(ev?.id || '')));
+    const superseded = new Set();
+    for (const ev of batch) {
+      const ids = ev?.raw?.supersededIds;
+      if (!Array.isArray(ids) || ev?.raw?.via !== 'multi_event') continue;
+      for (const id of ids) {
+        const oldId = String(id || '').trim();
+        if (oldId && !keptIds.has(oldId)) superseded.add(oldId);
+      }
+    }
+    if (superseded.size) deleteEventsFinderByIds([...superseded], process.env);
   } catch (storeErr) {
     console.warn('[events-finder] sqlite upsert failed:', storeErr?.message || storeErr);
   }

@@ -2504,13 +2504,25 @@ export async function fetchGmailEventAnnouncementsFor(email, env = process.env, 
 
     /** @type {Awaited<ReturnType<typeof eventsFromGmailMessage>>} */
     const events = [];
+    /** @type {Array<{ message: any, events: any[], idPrefix: string, subject: string }>} */
+    const messageEntries = [];
     for (const mid of ids) {
       const msg = await gmailGet(
         auth.accessToken,
         `/users/me/messages/${encodeURIComponent(mid)}?format=full`,
       );
-      events.push(...eventsFromGmailMessage(msg, 'America/Los_Angeles', { mailbox }));
+      const messageEvents = eventsFromGmailMessage(msg, 'America/Los_Angeles', { mailbox });
+      events.push(...messageEvents);
+      messageEntries.push({
+        message: msg,
+        events: messageEvents,
+        idPrefix: `gmail:${mailbox}:${mid}`,
+        subject: headerValue(msg?.payload?.headers || [], 'Subject'),
+      });
     }
+    const { expandGmailMessagesWithMultipleEvents } = await import('./events-finder-multi-event.js');
+    const expanded = await expandGmailMessagesWithMultipleEvents(messageEntries, env);
+    events.splice(0, events.length, ...expanded.events);
 
     const windowDays =
       opts.windowDays

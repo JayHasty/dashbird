@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseInviteImage, parseInviteText } from './events-finder-invite-parse.js';
+import { parseMultipleEvents } from './events-finder-multi-event.js';
 import {
   extractSignalInbound,
   signalGroupAllowed,
@@ -18,7 +19,7 @@ import {
 } from './events-finder-signal-message.js';
 import { extractHttpUrls } from './events-finder-event-url.js';
 import { assertPublicHttpUrl } from './public-http-url.js';
-import { upsertEventsFinderEvents } from './events-finder-store.js';
+import { deleteEventsFinderByIds, upsertEventsFinderEvents } from './events-finder-store.js';
 
 export {
   extractSignalInbound,
@@ -311,7 +312,36 @@ export async function ingestSignalInbound(inbound, env = process.env) {
   const blocks = splitSignalDayBlocks(inbound.text);
   const many = blocks.length > 1;
 
-  if (!many && images.length) {
+  /** @type {Array<{ mimeType: string, base64: string }>} */
+  const imageInputs = [];
+  for (const [index, image] of images.slice(0, 8).entries()) {
+    const file = await downloadAttachment(image.id, env);
+    if (!file) continue;
+    const ext = file.mimeType.includes('png') ? 'png' : 'jpg';
+    const saved = savePublicImage(file.buffer, `${inbound.timestamp}-${index}.${ext}`);
+    if (!imageUrl) imageUrl = saved;
+    imageInputs.push({ mimeType: file.mimeType, base64: file.buffer.toString('base64') });
+  }
+
+  const multiText = await textWithLinkedPage(inbound.text);
+  const multi = await parseMultipleEvents(
+    { text: multiText, images: imageInputs, defaultImageUrl: imageUrl },
+    env,
+  );
+  if (multi.ok && (multi.events.length > 1 || (multi.events.length === 1 && !many))) {
+    const group = `signal:${signalGroupKey(inbound.groupId)}:${inbound.timestamp}`;
+    events.push(...multi.events.map((event, index) => ({
+      ...event,
+      raw: {
+        via: 'signal',
+        multiEventGroup: group,
+        multiEventIndex: index,
+        supersededIds: [group],
+      },
+    })));
+  }
+
+  if (!events.length && !many && images.length && !imageInputs.length) {
     const file = await downloadAttachment(images[0].id, env);
     if (file) {
       const ext = file.mimeType.includes('png') ? 'png' : 'jpg';
@@ -330,7 +360,7 @@ export async function ingestSignalInbound(inbound, env = process.env) {
     }
   }
 
-  const pieces = many ? blocks : (events.length ? [] : [inbound.text]);
+  const pieces = events.length ? [] : many ? blocks : [inbound.text];
   for (const piece of pieces) {
     const blob = await textWithLinkedPage(piece);
     const parsed = await parseInviteText(blob, env, { defaultImageUrl: imageUrl });
@@ -345,13 +375,20 @@ export async function ingestSignalInbound(inbound, env = process.env) {
     source: 'signal',
     imageUrl: imageUrl || event.imageUrl || null,
     raw: {
+      ...(event.raw && typeof event.raw === 'object' ? event.raw : {}),
       via: 'signal',
       groupId: inbound.groupId,
       sender: inbound.sender || null,
       timestamp: inbound.timestamp,
+      multiEventGroup: events.length > 1
+        ? `signal:${signalGroupKey(inbound.groupId)}:${inbound.timestamp}`
+        : undefined,
     },
   }));
   const upsert = upsertEventsFinderEvents(rows, env);
+  if (rows.length > 1) {
+    deleteEventsFinderByIds([`signal:${signalGroupKey(inbound.groupId)}:${inbound.timestamp}`], env);
+  }
   console.log(`[signal] saved ${rows.length} (${String(rows[0].title).slice(0, 60)})`);
   return { ok: true, event: rows[0], events: rows, upserted: upsert?.upserted ?? 0 };
 }
