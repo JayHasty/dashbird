@@ -286,7 +286,7 @@ async function mainMobile() {
 
   const [{ mountViewModeToggle }, { mountMobileShell }] = await Promise.all([
     import('./panels/view-mode-toggle.js'),
-    import('./panels/mobile-shell.js?v=tickets-20261218'),
+    import('./panels/mobile-shell.js?v=events-tabs-20261219'),
   ]);
 
   mountViewModeToggle(document.getElementById('mount-view-mode'));

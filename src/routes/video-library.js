@@ -15,6 +15,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import express, { Router } from 'express';
+import { issueLibraryShareToken } from '../lib/library-share-token.js';
 import { streamLibraryVideo } from '../lib/video-library-media.js';
 import { acceptSharedLink, requeueItem, videoLibraryStatus } from '../lib/video-library-pipeline.js';
 import { TiktokError } from '../lib/video-library-tiktok.js';
@@ -53,6 +54,15 @@ function parseId(raw) {
 
 router.get('/status', (_req, res) => {
   res.json(videoLibraryStatus());
+});
+
+/**
+ * Share-only token for the installed Library app. This route stays behind the
+ * login gate, so only a signed-in Library page can receive a token.
+ */
+router.get('/share-token', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ token: issueLibraryShareToken() });
 });
 
 router.get('/topics', (req, res) => {

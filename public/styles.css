@@ -24301,6 +24301,14 @@ body.dashy--page-now .page-view--now {
   margin: 0 0 0.75rem;
 }
 
+.mobile-events__tabs {
+  margin: 0 0 0.65rem;
+}
+
+.mobile-events__section-card[hidden] {
+  display: none !important;
+}
+
 /* Mobile Events: separate cards for Trip events vs Home events so the two sections split cleanly. */
 .mobile-events__section-card {
   border: 1px solid rgba(255, 255, 255, 0.13);

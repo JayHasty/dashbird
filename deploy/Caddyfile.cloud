@@ -145,6 +145,23 @@ makeitrain.jayhasty.com {
 		handle @shell_doc {
 			reverse_proxy dashboard:3000
 		}
+		# Library share upload and its service worker reach the app, which checks
+		# the share-only token. The service worker must be downloadable without a
+		# login cookie so the installed app can update.
+		@library_share_upload {
+			method POST
+			path /library/share
+		}
+		@library_sw {
+			method GET HEAD
+			path /library/sw.js
+		}
+		handle @library_share_upload {
+			reverse_proxy dashboard:3000
+		}
+		handle @library_sw {
+			reverse_proxy dashboard:3000
+		}
 		handle {
 			forward_auth dashboard:3000 {
 				uri /api/trusted-device/auth

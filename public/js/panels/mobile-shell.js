@@ -8,7 +8,7 @@ import {
 
 const MOBILE_TAB_KEY = 'dashbirdMobileTab';
 /** Bump when any mobile panel module changes (cache-bust dynamic imports). */
-const MOBILE_PANELS_V = 'tickets-20261218';
+const MOBILE_PANELS_V = 'events-tabs-20261219';
 function phoneDeviceBindUrl() {
   let did = '';
   try { did = String(localStorage.getItem('dashbird_did') || '').trim(); } catch { /* ignore */ }
@@ -270,23 +270,62 @@ export function mountMobileShell(mounts = {}) {
     if (eventsMounted) return;
     eventsMounted = true;
     eventsRoot.replaceChildren();
+    const tabs = document.createElement('div');
+    tabs.className = 'events-rail-tabs mobile-events__tabs';
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', 'Events pages');
+    const homeTab = document.createElement('button');
+    homeTab.type = 'button';
+    homeTab.className = 'events-rail-tabs__tab events-rail-tabs__tab--active';
+    homeTab.id = 'mobile-events-tab-home';
+    homeTab.setAttribute('role', 'tab');
+    homeTab.setAttribute('aria-selected', 'true');
+    homeTab.setAttribute('aria-controls', 'mobile-events-home');
+    homeTab.textContent = 'Home';
+    const tripTab = document.createElement('button');
+    tripTab.type = 'button';
+    tripTab.className = 'events-rail-tabs__tab';
+    tripTab.id = 'mobile-events-tab-trip';
+    tripTab.setAttribute('role', 'tab');
+    tripTab.setAttribute('aria-selected', 'false');
+    tripTab.setAttribute('aria-controls', 'mobile-events-trip');
+    tripTab.textContent = 'Trip';
+    tabs.append(homeTab, tripTab);
+
     const tripHost = document.createElement('section');
     tripHost.className = 'mobile-events__section-card mobile-events__section-card--trip trip-panel-host';
+    tripHost.id = 'mobile-events-trip';
+    tripHost.setAttribute('role', 'tabpanel');
+    tripHost.setAttribute('aria-labelledby', 'mobile-events-tab-trip');
+    tripHost.hidden = true;
     const homeCard = document.createElement('section');
     homeCard.className = 'mobile-events__section-card mobile-events__section-card--home';
-    const homeLabel = document.createElement('h2');
-    homeLabel.className = 'trip-panel__home-label';
-    homeLabel.textContent = 'Home';
+    homeCard.id = 'mobile-events-home';
+    homeCard.setAttribute('role', 'tabpanel');
+    homeCard.setAttribute('aria-labelledby', 'mobile-events-tab-home');
     const eventsHost = document.createElement('div');
-    homeCard.append(homeLabel, eventsHost);
-    eventsRoot.append(tripHost, homeCard);
+    homeCard.append(eventsHost);
+    eventsRoot.append(tabs, homeCard, tripHost);
+
+    /** @param {'home' | 'trip'} which */
+    function showMobileEventsPage(which) {
+      const tripOn = which === 'trip';
+      homeCard.hidden = tripOn;
+      tripHost.hidden = !tripOn;
+      homeTab.classList.toggle('events-rail-tabs__tab--active', !tripOn);
+      tripTab.classList.toggle('events-rail-tabs__tab--active', tripOn);
+      homeTab.setAttribute('aria-selected', tripOn ? 'false' : 'true');
+      tripTab.setAttribute('aria-selected', tripOn ? 'true' : 'false');
+    }
+    homeTab.addEventListener('click', () => showMobileEventsPage('home'));
+    tripTab.addEventListener('click', () => showMobileEventsPage('trip'));
     const eventsModuleUrl = new URL(`./events-finder-mobile.js?v=${MOBILE_PANELS_V}`, import.meta.url).href;
     try {
       const [{ mountEventsFinderMobile }, { mountTripPanel }] = await Promise.all([
         import(eventsModuleUrl),
         import(`./trip-panel.js?v=${MOBILE_PANELS_V}`),
       ]);
-      mountTripPanel(tripHost, { showHeading: true });
+      mountTripPanel(tripHost, { showHeading: false });
       mountEventsFinderMobile(eventsHost);
     } catch (e) {
       eventsHost.textContent = `Events failed: ${await describeModuleImportError(e, eventsModuleUrl)}`;

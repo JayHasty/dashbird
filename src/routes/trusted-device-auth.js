@@ -17,6 +17,11 @@ import {
   verifyBasicAuthCredentials,
   verifyTrustedDeviceCookie,
 } from '../lib/trusted-device-auth.js';
+import {
+  LIBRARY_SHARE_TOKEN_HEADER,
+  isAuthorizedLibraryShareRequest,
+  isLibraryServiceWorkerRequest,
+} from '../lib/library-share-token.js';
 
 const router = Router();
 
@@ -150,6 +155,14 @@ router.all('/auth', async (req, res) => {
   }
   const method = forwardedMethod(req);
   const forwardedPath = forwardedRequestPath(req);
+  if (isLibraryServiceWorkerRequest(method, forwardedPath)) {
+    res.status(200).end();
+    return;
+  }
+  if (isAuthorizedLibraryShareRequest(method, forwardedPath, req.headers[LIBRARY_SHARE_TOKEN_HEADER])) {
+    res.status(200).end();
+    return;
+  }
   if (
     (method === 'GET' || method === 'HEAD') &&
     (isTrustedDeviceShellPath(forwardedPath) || isLibraryInstallIconPath(forwardedPath))
@@ -173,6 +186,14 @@ router.all('/auth', async (req, res) => {
 export function trustedDeviceGateMiddleware() {
   return async (req, res, next) => {
     if (!isTrustedDeviceAuthEnabled()) {
+      next();
+      return;
+    }
+    if (isLibraryServiceWorkerRequest(req.method, req.path)) {
+      next();
+      return;
+    }
+    if (isAuthorizedLibraryShareRequest(req.method, req.path, req.headers[LIBRARY_SHARE_TOKEN_HEADER])) {
       next();
       return;
     }

@@ -1298,8 +1298,113 @@ async function fillFeed() {
   }
 }
 
+const SHARE_DB_NAME = 'dashbird-library-share';
+
+function openShareDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(SHARE_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('pending')) {
+        db.createObjectStore('pending', { keyPath: 'id', autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains('settings')) {
+        db.createObjectStore('settings', { keyPath: 'key' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/**
+ * @param {IDBDatabase} db
+ * @param {string} store
+ * @param {IDBTransactionMode} mode
+ * @param {(store: IDBObjectStore) => IDBRequest} run
+ */
+function shareDbRequest(db, store, mode, run) {
+  return new Promise((resolve, reject) => {
+    const req = run(db.transaction(store, mode).objectStore(store));
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function pendingShareCount() {
+  const db = await openShareDb();
+  const count = await shareDbRequest(db, 'pending', 'readonly', (store) => store.count());
+  db.close();
+  return Number(count) || 0;
+}
+
+function showPendingShares(count) {
+  const box = $('notice');
+  if (!box) return;
+  if (!count) {
+    if (box.dataset.pendingShares === '1') {
+      box.hidden = true;
+      box.replaceChildren();
+      delete box.dataset.pendingShares;
+    }
+    return;
+  }
+  box.hidden = false;
+  box.className = 'notice';
+  box.dataset.pendingShares = '1';
+  box.replaceChildren(
+    el('p', {
+      class: 'notice__head',
+      text: count === 1 ? '1 TikTok share is waiting on this phone' : `${count} TikTok shares are waiting on this phone`,
+    }),
+    el('p', {
+      class: 'notice__body',
+      text: 'They have not reached the Library yet. They will be sent again while this page is open.',
+    }),
+  );
+}
+
+/**
+ * Store the share-only token in this browser so the installed Library app can
+ * upload TikTok shares when the request has no login cookie. Then ask the
+ * service worker to send any shares that are still waiting.
+ */
+async function prepareShareUploads() {
+  try {
+    const data = await api('/share-token');
+    const token = String(data?.token || '');
+    if (token) {
+      const db = await openShareDb();
+      await shareDbRequest(db, 'settings', 'readwrite', (store) => store.put({ key: 'token', value: token }));
+      db.close();
+    }
+  } catch {
+    // The page can still show the library if the token request fails.
+  }
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration('/library/');
+    const worker = reg?.active || navigator.serviceWorker?.controller;
+    worker?.postMessage({ type: 'flush-library-shares' });
+  } catch {
+    // No service worker in this browser.
+  }
+  try {
+    showPendingShares(await pendingShareCount());
+    window.setTimeout(async () => {
+      try {
+        showPendingShares(await pendingShareCount());
+      } catch {
+        /* ignore */
+      }
+    }, 4000);
+  } catch {
+    /* IndexedDB unavailable */
+  }
+}
+
 function init() {
   readShareParams();
+  void prepareShareUploads();
 
   $('add-form').addEventListener('submit', onAdd);
   $('add-open').addEventListener('click', () => setAddOpen($('add-pop').hidden));

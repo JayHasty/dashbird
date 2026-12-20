@@ -142,41 +142,73 @@ export async function fetchGmailEventsViaImap(email, appPassword, env = process.
   const client = createImapClient(address, appPassword);
 
   await client.connect();
-  const lock = await client.getMailboxLock('INBOX');
   try {
-    /** @type {number[]} */
-    let uids = [];
-    try {
-      uids = await client.search({ gmraw: query }, { uid: true });
-    } catch {
-      // Fallback if X-GM-RAW unavailable
-      const since = new Date(Date.now() - GMAIL_EVENTS_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
-      uids = await client.search({ since }, { uid: true });
-    }
-    if (!Array.isArray(uids)) uids = [];
-    const slice = uids.slice(-maxMessages);
-
     /** @type {ReturnType<typeof eventsFromGmailMessage>} */
     const events = [];
-    for (const uid of slice) {
+    const seenMessageIds = new Set();
+    let scanned = 0;
+
+    // Opportunity mail filed under the Newsletters label skips the Inbox, and
+    // Gmail IMAP only searches the mailbox that is locked. Search both.
+    for (const mailboxName of ['INBOX', 'Newsletters']) {
+      let lock;
       try {
-        const downloaded = await client.download(uid, undefined, { uid: true });
-        const chunks = [];
-        for await (const chunk of downloaded.content) chunks.push(chunk);
-        const source = Buffer.concat(chunks);
-        const parsed = await PostalMime.parse(source);
-        const shaped = toGmailMessageShape({
-          uid,
-          parsed,
-          envelope: null,
-        });
-        events.push(...eventsFromGmailMessage(shaped, 'America/Los_Angeles', { mailbox: address }));
+        lock = await client.getMailboxLock(mailboxName);
       } catch (e) {
-        // One poison invite (bad TZID, broken MIME) must not zero the mailbox.
+        if (mailboxName === 'INBOX') throw e;
         console.warn(
-          `[gmail-imap] skip uid ${uid} for ${address}:`,
+          `[gmail-imap] could not open ${mailboxName} for ${address}:`,
           String(e?.message || e).slice(0, 180),
         );
+        continue;
+      }
+      try {
+        /** @type {number[]} */
+        let uids = [];
+        try {
+          uids = await client.search({ gmraw: query }, { uid: true });
+        } catch {
+          // Fallback if X-GM-RAW unavailable
+          const since = new Date(Date.now() - GMAIL_EVENTS_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+          uids = await client.search({ since }, { uid: true });
+        }
+        if (!Array.isArray(uids)) uids = [];
+        const slice = uids.slice(-maxMessages);
+        scanned += slice.length;
+
+        for (const uid of slice) {
+          try {
+            const downloaded = await client.download(uid, undefined, { uid: true });
+            const chunks = [];
+            for await (const chunk of downloaded.content) chunks.push(chunk);
+            const source = Buffer.concat(chunks);
+            const parsed = await PostalMime.parse(source);
+            const messageId = String(parsed?.messageId || '').trim().replace(/^<|>$/g, '').toLowerCase();
+            if (messageId) {
+              if (seenMessageIds.has(messageId)) continue;
+              seenMessageIds.add(messageId);
+            }
+            // UIDs are only unique inside one mailbox.
+            const shaped = toGmailMessageShape({
+              uid: mailboxName === 'INBOX' ? uid : `newsletters:${uid}`,
+              parsed,
+              envelope: null,
+            });
+            events.push(...eventsFromGmailMessage(shaped, 'America/Los_Angeles', { mailbox: address }));
+          } catch (e) {
+            // One poison invite (bad TZID, broken MIME) must not zero the mailbox.
+            console.warn(
+              `[gmail-imap] skip uid ${uid} in ${mailboxName} for ${address}:`,
+              String(e?.message || e).slice(0, 180),
+            );
+          }
+        }
+      } finally {
+        try {
+          lock.release();
+        } catch {
+          /* ignore */
+        }
       }
     }
 
@@ -200,16 +232,11 @@ export async function fetchGmailEventsViaImap(email, appPassword, env = process.
       email: address,
       via: 'imap',
       query,
-      scanned: slice.length,
+      scanned,
       events: filtered,
       windowDays,
     };
   } finally {
-    try {
-      lock.release();
-    } catch {
-      /* ignore */
-    }
     try {
       await client.logout();
     } catch {
