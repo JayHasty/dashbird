@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { isTrustedDeviceAuthEnabled } from './trusted-device-auth.js';
 
 export const LIBRARY_SHARE_TOKEN_HEADER = 'x-dashbird-share-token';
+export const LIBRARY_SHARE_COOKIE = 'dashbird_library_share';
 const TOKEN_VERSION = 'share1';
 const TOKEN_DAYS = 365;
 
@@ -64,12 +65,47 @@ export function isLibraryServiceWorkerRequest(method, path) {
 }
 
 /**
+ * @param {unknown} cookieHeader
+ */
+export function readLibraryShareCookie(cookieHeader) {
+  const raw = String(cookieHeader || '');
+  for (const part of raw.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() !== LIBRARY_SHARE_COOKIE) continue;
+    try {
+      return decodeURIComponent(part.slice(eq + 1).trim());
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+/**
+ * Long-lived cookie carrying the same share-only token. The browser sends it
+ * with later share uploads, so those uploads keep working after Chrome forgets
+ * a cached password. It is limited to the share upload path.
+ * @returns {string} empty when no token can be issued
+ */
+export function buildLibraryShareSetCookie() {
+  const token = issueLibraryShareToken();
+  if (!token) return '';
+  const maxAge = TOKEN_DAYS * 24 * 60 * 60;
+  return `${LIBRARY_SHARE_COOKIE}=${encodeURIComponent(token)}; Path=/library/share; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Lax`;
+}
+
+/**
+ * POST /library/share is allowed with the share-only token in its header or in
+ * the share cookie. The token opens no other route.
  * @param {string} method
  * @param {string} path
  * @param {unknown} token
+ * @param {unknown} [cookieHeader]
  */
-export function isAuthorizedLibraryShareRequest(method, path, token) {
+export function isAuthorizedLibraryShareRequest(method, path, token, cookieHeader) {
   const m = String(method || '').toUpperCase();
   const p = String(path || '').split('?')[0];
-  return m === 'POST' && p === '/library/share' && verifyLibraryShareToken(token);
+  if (m !== 'POST' || p !== '/library/share') return false;
+  return verifyLibraryShareToken(token) || verifyLibraryShareToken(readLibraryShareCookie(cookieHeader));
 }

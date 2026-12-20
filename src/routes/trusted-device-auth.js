@@ -159,7 +159,14 @@ router.all('/auth', async (req, res) => {
     res.status(200).end();
     return;
   }
-  if (isAuthorizedLibraryShareRequest(method, forwardedPath, req.headers[LIBRARY_SHARE_TOKEN_HEADER])) {
+  if (
+    isAuthorizedLibraryShareRequest(
+      method,
+      forwardedPath,
+      req.headers[LIBRARY_SHARE_TOKEN_HEADER],
+      req.headers.cookie,
+    )
+  ) {
     res.status(200).end();
     return;
   }
@@ -193,7 +200,14 @@ export function trustedDeviceGateMiddleware() {
       next();
       return;
     }
-    if (isAuthorizedLibraryShareRequest(req.method, req.path, req.headers[LIBRARY_SHARE_TOKEN_HEADER])) {
+    if (
+      isAuthorizedLibraryShareRequest(
+        req.method,
+        req.path,
+        req.headers[LIBRARY_SHARE_TOKEN_HEADER],
+        req.headers.cookie,
+      )
+    ) {
       next();
       return;
     }

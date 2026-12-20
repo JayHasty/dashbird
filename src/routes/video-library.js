@@ -15,7 +15,16 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import express, { Router } from 'express';
-import { issueLibraryShareToken } from '../lib/library-share-token.js';
+import { buildLibraryShareSetCookie, issueLibraryShareToken } from '../lib/library-share-token.js';
+
+/**
+ * Remember the share-only credential in a cookie that lasts 365 days.
+ * @param {import('express').Response} res
+ */
+function rememberLibraryShareCookie(res) {
+  const cookie = buildLibraryShareSetCookie();
+  if (cookie) res.append('Set-Cookie', cookie);
+}
 import { streamLibraryVideo } from '../lib/video-library-media.js';
 import { acceptSharedLink, requeueItem, videoLibraryStatus } from '../lib/video-library-pipeline.js';
 import { TiktokError } from '../lib/video-library-tiktok.js';
@@ -62,6 +71,7 @@ router.get('/status', (_req, res) => {
  */
 router.get('/share-token', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  rememberLibraryShareCookie(res);
   res.json({ token: issueLibraryShareToken() });
 });
 
@@ -324,6 +334,8 @@ export const videoLibraryShareRouter = Router();
 videoLibraryShareRouter.use(express.urlencoded({ extended: false, limit: '16kb' }));
 
 videoLibraryShareRouter.post('/', (req, res) => {
+  // This handler runs only after the login gate accepted the request.
+  rememberLibraryShareCookie(res);
   const b = req.body || {};
   const result = acceptSharedLink(
     String(b.url || '').slice(0, 2000),
