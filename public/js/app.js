@@ -343,13 +343,13 @@ async function mainMobile() {
     })
     .catch(() => {});
 
-  void import('./panels/dev-request-mobile.js?v=devnotes-20261113')
+  void import('./panels/dev-request-mobile.js?v=edge-tabs-20261219')
     .then(({ mountDevRequestMobile }) => {
       mountDevRequestMobile();
     })
     .catch((e) => console.error('Dev request mobile mount failed:', e));
 
-  void import('./panels/daily-scratch-mobile.js?v=devnotes-20261113')
+  void import('./panels/daily-scratch-mobile.js?v=edge-tabs-20261219')
     .then(({ mountDailyScratchMobile }) => {
       mountDailyScratchMobile();
     })

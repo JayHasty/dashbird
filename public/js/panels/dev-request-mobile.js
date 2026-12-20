@@ -3,6 +3,7 @@
  */
 import { buildDevRequestForm } from '../lib/dev-request-form.js';
 import { bindSheetToVisibleViewport } from '../lib/mobile-top-sheet.js';
+import { bindMobileEdgeTab } from '../lib/mobile-edge-tab.js';
 
 /**
  * Mount floating dev request entry on mobile shell.
@@ -102,15 +103,25 @@ export function mountDevRequestMobile() {
     unpinSheet = bindSheetToVisibleViewport(sheet);
   }
 
+  const tab = bindMobileEdgeTab({
+    button: fab,
+    label: 'Dev',
+    bottom: 'calc(56px + env(safe-area-inset-bottom, 0px))',
+    background: '#332418',
+    color: '#d4a574',
+    border: 'rgba(212, 165, 116, 0.45)',
+    onOpen: openSheet,
+  });
+
   function closeSheet() {
     unpinSheet?.();
     unpinSheet = null;
     backdrop.hidden = true;
     sheet.hidden = true;
     document.body.classList.remove('dev-request-mobile-open');
+    tab.collapse();
   }
 
-  fab.addEventListener('click', openSheet);
   closeBtn.addEventListener('click', closeSheet);
   backdrop.addEventListener('click', closeSheet);
 }

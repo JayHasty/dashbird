@@ -3,6 +3,7 @@
  */
 import { DAILY_SCRATCH_VARIANT_ID, mountScratchPad } from '../lib/daily-scratch-editor.js';
 import { bindSheetToVisibleViewport } from '../lib/mobile-top-sheet.js';
+import { bindMobileEdgeTab } from '../lib/mobile-edge-tab.js';
 
 function defaultPosition() {
   return { x: 24, y: 96 };
@@ -83,6 +84,16 @@ export function mountDailyScratchMobile() {
     pad.focus();
   }
 
+  const tab = bindMobileEdgeTab({
+    button: fab,
+    label: 'Scratch',
+    bottom: 'calc(56px + 52px + 8px + env(safe-area-inset-bottom, 0px))',
+    background: '#14281c',
+    color: '#6fd98a',
+    border: 'rgba(111, 217, 138, 0.45)',
+    onOpen: openSheet,
+  });
+
   function closeSheet() {
     pad.flushSave();
     unpinSheet?.();
@@ -90,9 +101,9 @@ export function mountDailyScratchMobile() {
     backdrop.hidden = true;
     sheet.hidden = true;
     document.body.classList.remove('daily-scratch-mobile-open');
+    tab.collapse();
   }
 
-  fab.addEventListener('click', openSheet);
   closeBtn.addEventListener('click', closeSheet);
   backdrop.addEventListener('click', closeSheet);
 
