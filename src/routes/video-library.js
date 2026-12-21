@@ -26,6 +26,7 @@ function rememberLibraryShareCookie(res) {
   if (cookie) res.append('Set-Cookie', cookie);
 }
 import { streamLibraryVideo } from '../lib/video-library-media.js';
+import { ensurePhotoPost, photoFile } from '../lib/video-library-photos.js';
 import { acceptSharedLink, requeueItem, videoLibraryStatus } from '../lib/video-library-pipeline.js';
 import { TiktokError } from '../lib/video-library-tiktok.js';
 import {
@@ -261,6 +262,64 @@ router.get('/media/:id', async (req, res) => {
     console.warn('[video-library] playback:', id, e instanceof TiktokError ? e.code : '', String(message).slice(0, 160));
     res.status(502).json({ error: e instanceof TiktokError ? e.code : 'unavailable', message });
   }
+});
+
+/**
+ * Slides of a TikTok photo album or article. The first request saves the slides.
+ */
+router.get('/photos/:id', async (req, res) => {
+  const id = parseId(req.params.id);
+  const item = id ? getItem(id) : null;
+  if (!item || item.media !== 'photo' || !item.videoId || (item.status !== 'kept' && item.status !== 'rejected')) {
+    res.status(404).json({ error: 'not_found' });
+    return;
+  }
+  try {
+    const ready = await ensurePhotoPost(item);
+    const count = Number(ready?.photoCount) || 0;
+    const slides = [];
+    for (let i = 0; i < count; i += 1) {
+      if (existsSync(photoFile(String(item.videoId), i))) {
+        slides.push(`/api/video-library/photos/${item.id}/${i + 1}`);
+      }
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({
+      count: slides.length,
+      slides,
+      title: ready?.photoTitle || '',
+      kind: ready?.photoKind || 'album',
+      description: ready?.description || '',
+    });
+  } catch (e) {
+    const message = e instanceof TiktokError ? e.message : "The photos for this post didn't load.";
+    res.status(502).json({ error: e instanceof TiktokError ? e.code : 'unavailable', message });
+  }
+});
+
+router.get('/photos/:id/:index', (req, res) => {
+  const id = parseId(req.params.id);
+  const index = Number(req.params.index);
+  const item = id ? getItem(id) : null;
+  const videoId = String(item?.videoId || '');
+  if (
+    !item ||
+    item.media !== 'photo' ||
+    !/^\d{8,25}$/.test(videoId) ||
+    !Number.isInteger(index) ||
+    index < 1 ||
+    index > 35
+  ) {
+    res.status(404).end();
+    return;
+  }
+  const file = photoFile(videoId, index - 1);
+  if (!existsSync(file)) {
+    res.status(404).end();
+    return;
+  }
+  res.setHeader('Cache-Control', 'private, max-age=604800');
+  res.type('image/jpeg').sendFile(file);
 });
 
 router.get('/cover/:id', (req, res) => {

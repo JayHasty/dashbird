@@ -460,7 +460,7 @@ export function normalizeItemStruct(item) {
     music: item?.music?.original ? '' : clean(item?.music?.title, 120),
     language: clean(item?.textLanguage, 12),
     coverUrl: String(video?.cover || video?.originCover || item?.imagePost?.cover?.imageURL?.urlList?.[0] || '').trim(),
-    imageUrls: imageUrls.slice(0, 12),
+    imageUrls: imageUrls.slice(0, 35),
     captionTracks,
     canonicalUrl: canonicalTiktokUrl({ videoId, handle, media }),
   };

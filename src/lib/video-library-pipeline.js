@@ -31,6 +31,7 @@ import {
   setItemTopics,
   updateItem,
 } from './video-library-store.js';
+import { backfillPhotoPosts, ensurePhotoPost } from './video-library-photos.js';
 import {
   TiktokError,
   fetchTiktokImage,
@@ -278,6 +279,8 @@ export async function processItem(id, env = process.env) {
       posted_at: post.postedAt || '',
       duration_s: post.durationS,
       media: post.media,
+      photo_title: post.media === 'photo' ? post.photoTitle : '',
+      photo_count: post.media === 'photo' ? post.imageUrls.length : 0,
       description: post.description,
       onscreen_text_json: post.onscreenText,
       hashtags_json: post.hashtags,
@@ -307,6 +310,11 @@ export async function processItem(id, env = process.env) {
     /** @type {{ mediaType: string, base64: string }[]} */
     const images = [];
     if (post.media === 'photo') {
+      try {
+        await ensurePhotoPost({ id, videoId: post.videoId, creatorHandle: post.handle, media: 'photo' });
+      } catch (e) {
+        console.warn('[video-library] photo slides skipped:', id, String(e?.message || e).slice(0, 140));
+      }
       for (const url of post.imageUrls.slice(0, MAX_SLIDES_FOR_MODEL)) {
         try {
           const buf = await fetchTiktokImage(url, cookies);
@@ -423,4 +431,7 @@ export function startVideoLibraryWorker() {
     if (typeof pumpTimer.unref === 'function') pumpTimer.unref();
   }
   kickVideoLibraryWorker();
+  void backfillPhotoPosts().catch((e) => {
+    console.warn('[video-library] photo backfill:', String(e?.message || e).slice(0, 160));
+  });
 }

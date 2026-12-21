@@ -14,6 +14,7 @@ const PKG_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 export const VIDEO_LIBRARY_DB_PATH = path.join(PKG_ROOT, 'data', 'video-library.db');
 export const VIDEO_LIBRARY_COVERS_DIR = path.join(PKG_ROOT, 'data', 'video-library', 'covers');
 export const VIDEO_LIBRARY_MEDIA_DIR = path.join(PKG_ROOT, 'data', 'video-library', 'media');
+export const VIDEO_LIBRARY_PHOTOS_DIR = path.join(PKG_ROOT, 'data', 'video-library', 'photos');
 
 export const ITEM_STATUSES = ['queued', 'processing', 'kept', 'rejected', 'error', 'duplicate'];
 
@@ -35,6 +36,8 @@ const UPDATABLE_COLUMNS = new Set([
   'posted_at',
   'duration_s',
   'media',
+  'photo_title',
+  'photo_count',
   'description',
   'transcript',
   'transcript_source',
@@ -177,6 +180,13 @@ export function openVideoLibraryDb(env = process.env) {
     );
     CREATE INDEX IF NOT EXISTS idx_judge_log_at ON judge_log(at);
   `);
+  const columns = new Set(db.prepare('PRAGMA table_info(items)').all().map((c) => String(c.name)));
+  if (!columns.has('photo_title')) {
+    db.exec("ALTER TABLE items ADD COLUMN photo_title TEXT NOT NULL DEFAULT ''");
+  }
+  if (!columns.has('photo_count')) {
+    db.exec('ALTER TABLE items ADD COLUMN photo_count INTEGER NOT NULL DEFAULT 0');
+  }
   db.exec('PRAGMA foreign_keys = ON;');
   dbSingleton = db;
   dbSingletonPath = dbPath;
@@ -254,6 +264,10 @@ function toPublic(db, row, opts = {}) {
     postedAt: row.posted_at,
     durationS: row.duration_s == null ? null : Number(row.duration_s),
     media: row.media,
+    photoTitle: String(row.photo_title || ''),
+    photoCount: Number(row.photo_count) || 0,
+    // TikTok photo posts with a title are shown with that title as a headline, like an article.
+    photoKind: row.media === 'photo' ? (String(row.photo_title || '').trim() ? 'article' : 'album') : '',
     isAd: Boolean(row.is_ad),
     hasCover: Boolean(row.has_cover),
     evidence: row.evidence,

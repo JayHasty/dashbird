@@ -310,7 +310,15 @@ function card(item, view) {
   if (item.media === 'video' && !item.transcriptSource) {
     meta.append(' ', el('span', { class: 'badge', text: 'No captions' }));
   }
+  if (item.media === 'photo') {
+    const label = item.photoKind === 'article' ? 'Article' : 'Photo album';
+    const count = Number(item.photoCount) || 0;
+    meta.append(' ', el('span', { class: 'badge', text: count > 1 ? `${label} · ${count} photos` : label }));
+  }
   body.append(meta);
+  if (item.media === 'photo' && item.photoKind === 'article' && item.photoTitle) {
+    body.append(el('p', { class: 'card__photo-title', text: item.photoTitle }));
+  }
 
   if (view === 'rejected') {
     const byYou = item.decidedBy === 'you' && item.modelVerdict === 'keep';
@@ -1075,8 +1083,13 @@ function feedCaption(item) {
         tags.map((/** @type {string} */ tag) => el('span', { class: 'feed__tag', text: tag })),
       )
     : null;
+  const photoTitle =
+    item.media === 'photo' && item.photoTitle
+      ? el('p', { class: 'feed__photo-title', text: item.photoTitle })
+      : null;
   const caption = el('div', { class: 'feed__caption is-collapsed' }, [
     who ? el('p', { class: 'feed__who', text: who }) : null,
+    photoTitle,
     textEl,
     more,
     tagsEl,
@@ -1249,6 +1262,16 @@ function onFeedKey(ev) {
   if (ev.key === 'ArrowDown' || ev.key === 'PageDown') {
     ev.preventDefault();
     scrollFeed(1);
+  } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+    const track = scroller.children[state.feedIndex]?.querySelector('.feed__photos');
+    const slides = track ? track.querySelectorAll('.feed__photo-slide') : [];
+    if (track && slides.length > 1) {
+      ev.preventDefault();
+      const width = track.clientWidth || 1;
+      const current = Math.round(track.scrollLeft / width);
+      const next = Math.max(0, Math.min(slides.length - 1, current + (ev.key === 'ArrowRight' ? 1 : -1)));
+      track.scrollTo({ left: next * width, behavior: 'smooth' });
+    }
   } else if (ev.key === 'ArrowUp' || ev.key === 'PageUp') {
     ev.preventDefault();
     scrollFeed(-1);
@@ -1262,6 +1285,121 @@ function onFeedKey(ev) {
 }
 
 /**
+ * Sideways photo carousel for a TikTok photo album or article.
+ * @param {any} item
+ * @param {HTMLElement} stage
+ */
+function addPhotoCarousel(item, stage) {
+  stage.classList.add('is-photo');
+  const track = el('div', {
+    class: 'feed__photos',
+    tabindex: '0',
+    role: 'region',
+    'aria-label': item.photoKind === 'article' ? 'Article photos' : 'Photo album',
+  });
+  const counter = el('div', { class: 'feed__photo-count', hidden: true });
+  const dots = el('div', { class: 'feed__photo-dots', 'aria-hidden': 'true' });
+  const prev = el('button', { class: 'feed__photo-nav feed__photo-nav--prev', type: 'button', 'aria-label': 'Previous photo', text: '‹', hidden: true });
+  const next = el('button', { class: 'feed__photo-nav feed__photo-nav--next', type: 'button', 'aria-label': 'Next photo', text: '›', hidden: true });
+  stage.append(track, counter, dots, prev, next);
+
+  let index = 0;
+  let total = 0;
+
+  const show = (i, smooth = true) => {
+    if (!total) return;
+    index = Math.max(0, Math.min(total - 1, i));
+    track.scrollTo({ left: index * track.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
+    paint();
+  };
+  const paint = () => {
+    counter.textContent = `${index + 1} / ${total}`;
+    counter.hidden = total < 2;
+    prev.hidden = total < 2 || index === 0;
+    next.hidden = total < 2 || index === total - 1;
+    [...dots.children].forEach((dot, i) => dot.classList.toggle('is-active', i === index));
+  };
+
+  track.addEventListener('scroll', () => {
+    if (!total) return;
+    const width = track.clientWidth || 1;
+    const nextIndex = Math.max(0, Math.min(total - 1, Math.round(track.scrollLeft / width)));
+    if (nextIndex === index) return;
+    index = nextIndex;
+    paint();
+  }, { passive: true });
+  prev.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    show(index - 1);
+  });
+  next.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    show(index + 1);
+  });
+  track.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowLeft') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      show(index - 1);
+    } else if (ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      show(index + 1);
+    }
+  });
+  track.addEventListener('click', (ev) => ev.stopPropagation());
+
+  fetch(`${API}/photos/${item.id}`, { credentials: 'same-origin', cache: 'no-store' })
+    .then(async (res) => {
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.message || 'photos');
+      return data;
+    })
+    .then((data) => {
+      const slides = Array.isArray(data?.slides) ? data.slides : [];
+      if (!slides.length) throw new Error('no slides');
+      total = slides.length;
+      track.replaceChildren(
+        ...slides.map((src, i) => {
+          const img = el('img', {
+            class: 'feed__photo',
+            alt: `${item.photoKind === 'article' ? 'Article' : 'Photo album'} image ${i + 1} of ${slides.length}`,
+            loading: i === 0 ? 'eager' : 'lazy',
+            decoding: 'async',
+            draggable: 'false',
+          });
+          img.setAttribute('src', String(src));
+          return el('div', { class: 'feed__photo-slide' }, [img]);
+        }),
+      );
+      dots.replaceChildren(
+        ...slides.map(() => el('span', { class: 'feed__photo-dot' })),
+      );
+      if (data?.title) {
+        item.photoTitle = data.title;
+        item.photoKind = data.kind || item.photoKind;
+        const caption = stage.querySelector('.feed__caption');
+        if (caption && !caption.querySelector('.feed__photo-title')) {
+          const titleEl = el('p', { class: 'feed__photo-title', text: data.title });
+          const who = caption.querySelector('.feed__who');
+          if (who) who.after(titleEl);
+          else caption.prepend(titleEl);
+        }
+      }
+      stage.classList.add('has-photos');
+      paint();
+    })
+    .catch(() => {
+      stage.classList.add('is-photo-missing');
+      if (!stage.querySelector('.feed__miss')) {
+        stage.querySelector('.feed__caption')?.append(
+          el('p', { class: 'feed__miss', text: "Couldn't load the photos for this post." }),
+        );
+      }
+    });
+}
+
+/**
  * @param {any} item
  */
 function feedSlide(item) {
@@ -1272,6 +1410,7 @@ function feedSlide(item) {
     img.setAttribute('src', `${API}/cover/${item.id}`);
     stage.append(img);
   }
+  if (item.media === 'photo') addPhotoCarousel(item, stage);
   if (playable) {
     const video = /** @type {HTMLVideoElement} */ (
       el('video', { class: 'feed__video', playsinline: true, loop: true, preload: 'none' })
