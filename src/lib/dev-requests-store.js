@@ -231,11 +231,11 @@ export async function createDevRequest(input, env = process.env) {
   }
 
   const platform = normalizePlatform(input?.platform);
-  const area = resolveAreaId(String(input?.area || 'events').trim() || 'events');
+  let area = resolveAreaId(String(input?.area || 'events').trim() || 'events');
+  // An unrecognized screen label must not discard the request. Keep it under
+  // the default area for that platform so the text and screenshots are saved.
   if (!findArea(platform, area)) {
-    const err = new Error('invalid_area');
-    err.code = 'invalid_area';
-    throw err;
+    area = platform === 'mobile' ? 'notes' : 'events';
   }
   const section = input?.section == null ? '' : String(input.section).trim().slice(0, 120);
   const priority = normalizePriority(input?.priority);

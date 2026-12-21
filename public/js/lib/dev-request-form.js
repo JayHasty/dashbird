@@ -51,7 +51,8 @@ export function detectDevRequestArea(platform) {
         }
         return 'network';
       }
-      if (t === 'notes' || t === 'events' || t === 'tasks' || t === 'gmail' || t === 'now') return t;
+      if (t === 'notes' || t === 'events' || t === 'tasks' || t === 'gmail' || t === 'now' || t === 'library') return t;
+      if (t === 'more') return 'library';
     } catch {
       /* ignore */
     }

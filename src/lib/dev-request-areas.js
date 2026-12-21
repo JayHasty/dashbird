@@ -35,12 +35,14 @@ export const DEV_REQUEST_AREAS = {
     { id: 'telegram', label: 'Telegram' },
   ],
   mobile: [
+    { id: 'now', label: 'Now' },
     { id: 'notes', label: 'Notes' },
     { id: 'events', label: 'Events' },
     { id: 'gmail', label: 'Mail' },
     { id: 'tasks', label: 'Tasks' },
     { id: 'network', label: 'Contacts' },
     { id: 'groups', label: 'Groups' },
+    { id: 'library', label: 'Library' },
     { id: 'settings', label: 'Settings' },
   ],
 };

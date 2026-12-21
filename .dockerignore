@@ -4,3 +4,7 @@ node_modules
 requests.txt
 .deploy-secrets
 .cursor
+# Daily backup archives are large and are not needed in the image.
+# Runtime data is mounted from ./data, so leave the rest of data/ available
+# as the seed for named volumes.
+data/backups
