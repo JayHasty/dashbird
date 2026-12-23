@@ -196,6 +196,8 @@ async function pagesForPlatform(trip, platform, areaTowns = []) {
   const host = hostOf(platform.url);
   const push = (url) => {
     if (!acceptableUrl(url)) return;
+    // Spanish copies of the same listing repeat each event under a translated title.
+    if (/\/es\/(?:eventos|events)\//i.test(url)) return;
     if (urls.includes(url)) return;
     urls.push(url);
   };
@@ -216,7 +218,7 @@ async function pagesForPlatform(trip, platform, areaTowns = []) {
       const full = tail ? `${tail}--${townSlug}` : townSlug;
       if (!slugs.includes(full)) slugs.push(full);
     }
-    for (const slug of slugs.slice(0, 4)) {
+    for (const slug of slugs.slice(0, 8)) {
       push(`https://www.eventbrite.com/d/${slug}/events/`);
     }
     if (primarySlug) {
@@ -227,7 +229,7 @@ async function pagesForPlatform(trip, platform, areaTowns = []) {
   }
   push(platform.url);
 
-  const searchTowns = towns.length ? towns.slice(0, 3) : [trip.city || trip.place];
+  const searchTowns = towns.length ? towns.slice(0, 6) : [trip.city || trip.place];
   for (const town of searchTowns) {
     try {
       const hits = await searchWeb(`${platform.name} events ${town}`);
@@ -663,8 +665,8 @@ function slimEvent(ev, source, pageUrl) {
   if (/^(events?|things to do|calendar)$/i.test(title)) return null;
   const url = String(ev?.url || '').trim();
   if (url && pageUrl && url.replace(/\/+$/, '') === pageUrl.replace(/\/+$/, '')) return null;
-  const lat = Number(ev?.lat);
-  const lon = Number(ev?.lon);
+  const lat = ev?.lat == null || ev?.lat === '' ? NaN : Number(ev.lat);
+  const lon = ev?.lon == null || ev?.lon === '' ? NaN : Number(ev.lon);
   const image = String(ev?.imageUrl || ev?.raw?.imageUrl || '').trim();
   const description = decodeText(ev?.description).slice(0, 500);
   return {
@@ -685,6 +687,152 @@ function slimEvent(ev, source, pageUrl) {
     description: description || null,
     priceLabel: priceLabelFrom(ev),
   };
+}
+
+/**
+ * Find event sites people use in one area drawn on the map, with the same
+ * selection prompt used for the trip's original city.
+ * @param {string} area
+ * @param {string} region
+ * @param {object} trip
+ * @returns {Promise<Array<{ name: string, url: string, why: string, area: string }>>}
+ */
+async function discoverAreaEventSites(area, region, trip) {
+  const where = region ? `${area}, ${region}` : area;
+  const month = new Date(`${trip.startDate || ''}T12:00:00Z`);
+  const monthLabel = Number.isNaN(month.getTime())
+    ? ''
+    : month.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const queries = [
+    `best websites to find local events in ${where}`,
+    `${where} events calendar eventbrite meetup`,
+    `${where} concerts festivals nightlife listings`,
+    `${area} events ${monthLabel}`.trim(),
+    `${area} events calendar`,
+  ];
+  /** @type {Array<{ url: string, title: string }>} */
+  const hits = [];
+  for (const q of queries) {
+    try {
+      const found = await searchWeb(q);
+      for (const hit of (found || []).slice(0, 10)) {
+        if (!hit?.url || !acceptableUrl(hit.url)) continue;
+        if (hits.some((h) => h.url === hit.url)) continue;
+        hits.push({ url: String(hit.url), title: String(hit.title || '').slice(0, 140) });
+      }
+    } catch {
+      /* one search engine failing should not stop the area */
+    }
+  }
+
+  /** @type {Map<string, { name: string, url: string, why: string, area: string }>} */
+  const chosen = new Map();
+  const listingUrl = (url) => {
+    try {
+      const u = new URL(url);
+      u.search = '';
+      u.hash = '';
+      const parts = u.pathname.split('/').filter(Boolean);
+      const idx = parts.findIndex((p) => /^(events|eventos)$/i.test(p));
+      if (idx >= 0 && parts.length > idx + 1 && !/eventbrite\.com$/i.test(u.hostname)) {
+        return `${u.origin}/${parts.slice(0, idx + 1).join('/')}/`;
+      }
+      return u.href;
+    } catch {
+      return url;
+    }
+  };
+  const add = (name, url, why) => {
+    if (!acceptableUrl(url)) return;
+    if (/tripadvisor\.|viator\.|lonelyplanet\.|frommers\.|wikipedia\.|travelguide\./i.test(url)) return;
+    if (/\/es\/(?:eventos|events)\//i.test(url)) return;
+    const siteHost = hostOf(url);
+    if (/(^|\.)eventbrite\./i.test(siteHost) && siteHost !== 'eventbrite.com') return;
+    if (/travel guide|things to do|tours? &/i.test(String(name || '')) && !/\bevents?\b/i.test(String(name || ''))) return;
+    const originalUrl = url;
+    url = listingUrl(url);
+    const key = url.replace(/\/+$/, '').toLowerCase();
+    if (chosen.has(key)) return;
+    let label = String(name || hostOf(url));
+    try {
+      if (new URL(originalUrl).pathname.replace(/\/+$/, '') !== new URL(url).pathname.replace(/\/+$/, '')) {
+        label = `${area} events · ${hostOf(url)}`;
+      }
+    } catch {
+      /* keep the given name */
+    }
+    chosen.set(key, {
+      name: label.slice(0, 80),
+      url: url.slice(0, 400),
+      why: String(why || '').slice(0, 240),
+      area,
+    });
+  };
+
+  const areaKey = area.toLowerCase();
+  const snippet = hits
+    .slice(0, 24)
+    .map((h, i) => `${i + 1}. ${h.title}\n${h.url}`)
+    .join('\n');
+  if (snippet) {
+    const ai = await openRouterChatJson(
+      process.env,
+      [
+        {
+          role: 'system',
+          content: `You pick the websites people actually use to find things to do in a place.
+Prefer event listing sites, city calendars, and local guides. Skip news articles, hotels, and social networks.
+Skip general travel guides, tour booking pages, and pages that are not about events in this area.
+Reply JSON only:
+{"platforms":[{"name":"Site","url":"https://...","why":"one short sentence"}]}
+Use only URLs from the list. At most 8.`,
+        },
+        {
+          role: 'user',
+          content: `Place: ${where}\n\nPages:\n${snippet}`,
+        },
+      ],
+      { xTitle: 'dashbird-trip-platforms', maxTokens: 900, timeoutMs: 60_000 },
+    );
+    const rows = ai.ok && Array.isArray(ai.parsed?.platforms) ? ai.parsed.platforms : [];
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      add(row.name, row.url, row.why);
+    }
+  }
+
+  // Event pages that name this area are useful even when they are single listings.
+  for (const hit of hits) {
+    const text = `${hit.title} ${hit.url}`.toLowerCase();
+    if (!text.includes(areaKey)) continue;
+    if (!/\bevents?\b|\beventos\b|calendar|agenda|festival|concert|live music/i.test(text)) continue;
+    if (/tripadvisor\.|viator\.|lonelyplanet\.|frommers\.|wikipedia\./i.test(hit.url)) continue;
+    let listing = hit.url;
+    try {
+      const u = new URL(hit.url);
+      const parts = u.pathname.split('/').filter(Boolean);
+      const idx = parts.findIndex((p) => /^(events|eventos)$/i.test(p));
+      if (idx >= 0 && parts.length > idx + 1) {
+        listing = `${u.origin}/${parts.slice(0, idx + 1).join('/')}/`;
+      }
+    } catch {
+      /* keep the hit URL */
+    }
+    const listingTitle = listingUrl(hit.url) !== hit.url ? `${area} events` : hit.title || `${area} events`;
+    add(listingTitle, hit.url, `Lists events in ${area}.`);
+  }
+
+  /** @type {Array<{ name: string, url: string, why: string, area: string }>} */
+  const live = [];
+  for (const site of chosen.values()) {
+    const page = await fetchHtml(site.url, 12_000);
+    if (!page?.ok || !page.html) continue;
+    const title = page.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '';
+    if (/page not found|not found|\b404\b/i.test(title)) continue;
+    live.push(site);
+    if (live.length >= 8) break;
+  }
+  return live;
 }
 
 /**
@@ -720,16 +868,38 @@ export async function searchTripEvents(id, env = process.env) {
     const areaTowns = areaRes.towns || [];
 
     const found = await discoverPlatforms(trip.place, trip.city);
-    // If new towns were circled on the map (e.g. Cabo Rojo on a San Juan trip), also discover sites for them
-    for (const extraTown of areaRes.newAreas || []) {
-      const region = cityMem?.region || trip.countryName || trip.stateAbbrev || '';
-      const extraPlace = region ? `${extraTown}, ${region}` : extraTown;
-      const extraFound = await discoverPlatforms(extraPlace, extraTown).catch(() => []);
+    // Every town circled on the map besides the trip city goes through the same
+    // "what event sites are popular here" lookup, including areas found earlier.
+    const primaryKey = String(trip.city || trip.place || '').split(',')[0].trim().toLowerCase();
+    const savedSiteText = (trip.platforms || [])
+      .map((p) => `${p.name || ''} ${p.url || ''} ${p.area || ''}`.toLowerCase())
+      .join('\n');
+    const newAreaKeys = new Set((areaRes.newAreas || []).map((t) => String(t).toLowerCase()));
+    const extraAreas = [...new Set([
+      ...(areaRes.towns || []),
+      ...(areaRes.newAreas || []),
+    ].map((t) => String(t || '').trim()).filter(Boolean))]
+      .filter((town) => town.toLowerCase() !== primaryKey)
+      .filter((town) => newAreaKeys.has(town.toLowerCase()) || savedSiteText.includes(town.toLowerCase()));
+    const region = cityMem?.region || trip.countryName || trip.stateAbbrev || '';
+    /** @type {string[]} */
+    const areaSiteNames = [];
+    for (const extraTown of extraAreas) {
+      await patchTrip(id, {
+        researchMessage: `New map area: ${extraTown} — finding what event sites are popular in that area…`,
+      });
+      const extraFound = await discoverAreaEventSites(extraTown, String(region || ''), trip).catch(() => []);
       for (const p of extraFound) {
-        const h = hostOf(p.url);
-        if (!h || found.some((x) => hostOf(x.url) === h)) continue;
+        if (found.some((x) => String(x.url).replace(/\/+$/, '').toLowerCase() === p.url.replace(/\/+$/, '').toLowerCase())) continue;
         found.push(p);
+        areaSiteNames.push(p.name);
       }
+      const names = extraFound.map((p) => p.name);
+      await patchTrip(id, {
+        researchMessage: names.length
+          ? `Added ${extraTown} event sites to the list: ${names.join(', ')}. Starting the search…`
+          : `Looked for event sites popular in ${extraTown}. None could be added yet.`,
+      });
     }
     const slug = eventbriteSlugFromGeo(trip);
     if (slug && !found.some((p) => hostOf(p.url).includes('eventbrite'))) {
@@ -752,11 +922,12 @@ export async function searchTripEvents(id, env = process.env) {
         });
       }
     }
-    const discovered = found.slice(0, 18).map((p) => ({
+    const discovered = found.slice(0, 30).map((p) => ({
       id: randomUUID(),
       name: p.name,
       url: p.url,
       why: p.why,
+      ...(p.area ? { area: p.area } : {}),
       eventCount: 0,
       lastSearchedAt: null,
     }));
@@ -771,9 +942,36 @@ export async function searchTripEvents(id, env = process.env) {
       });
     }
 
-    const allPlatforms = mergePlatforms(trip.platforms, discovered);
-    const areaNote = areaRes.newAreas?.length
-      ? `Added ${areaRes.newAreas.join(', ')} · `
+    const previousPlatforms = (trip.platforms || []).map((p) => {
+      if (p.area) return p;
+      const text = `${p.name || ''} ${p.url || ''}`.toLowerCase();
+      const area = extraAreas.find((town) => text.includes(town.toLowerCase()));
+      return area ? { ...p, area } : p;
+    }).filter((p) => {
+      if (!p.area) return true;
+      const name = String(p.name || '');
+      const url = String(p.url || '');
+      if (/travelguide\.|tripadvisor\.|viator\.|lonelyplanet\.|frommers\./i.test(url)) return false;
+      if (/travel guide/i.test(name)) return false;
+      if (/\/es\/(?:eventos|events)\//i.test(url)) return false;
+      const savedHost = hostOf(url);
+      if (/(^|\.)eventbrite\./i.test(savedHost) && savedHost !== 'eventbrite.com') return false;
+      try {
+        const parts = new URL(url).pathname.split('/').filter(Boolean);
+        const idx = parts.findIndex((part) => /^(events|eventos|event)$/i.test(part));
+        // A single event page is covered by that site's event list.
+        if (idx >= 0 && parts.length > idx + 1 && !/eventbrite\.com$/i.test(new URL(url).hostname)) return false;
+      } catch {
+        return true;
+      }
+      return true;
+    });
+    const allPlatforms = mergePlatforms(previousPlatforms, discovered);
+    // Search sources for the added areas first so their events are collected
+    // before the overall event limit can stop the loop.
+    allPlatforms.sort((a, b) => Number(Boolean(b.area)) - Number(Boolean(a.area)));
+    const areaNote = extraAreas.length
+      ? `Added ${extraAreas.join(', ')} · `
       : '';
     await patchTrip(id, {
       platforms: allPlatforms,
@@ -789,16 +987,22 @@ export async function searchTripEvents(id, env = process.env) {
     const counts = new Map();
 
     let llmFallbacksLeft = 5;
+    let areaLlmFallbacksLeft = 6;
     for (let idx = 0; idx < allPlatforms.length; idx += 1) {
       const platform = allPlatforms[idx];
       await patchTrip(id, {
-        researchMessage: `${areaNote}Searching ${idx + 1}/${allPlatforms.length}: ${platform.name} (${events.length} found so far)…`,
+        researchMessage: `${areaNote}Searching ${idx + 1}/${allPlatforms.length}: ${platform.name}${platform.area ? ` (${platform.area})` : ''} (${events.length} found so far)…`,
       });
       const host = hostOf(platform.url);
       const isStructuredAgg = /^(eventbrite|allevents|meetup|songkick|bandsintown|stayhappening|airbnb|ticketmaster|stubhub|vividseats)\./i.test(host);
-      const allowLlm = !isStructuredAgg && llmFallbacksLeft > 0;
+      const allowLlm = platform.area
+        ? !isStructuredAgg && areaLlmFallbacksLeft > 0
+        : !isStructuredAgg && llmFallbacksLeft > 0;
       const result = await eventsFromPlatform(trip, platform, seen, areaTowns, { allowLlmFallback: allowLlm });
-      if (result.usedLlm) llmFallbacksLeft -= 1;
+      if (result.usedLlm) {
+        if (platform.area) areaLlmFallbacksLeft -= 1;
+        else llmFallbacksLeft -= 1;
+      }
       for (const ev of result.events) {
         events.push(ev);
         counts.set(platform.name, (counts.get(platform.name) || 0) + 1);
@@ -817,7 +1021,23 @@ export async function searchTripEvents(id, env = process.env) {
       events.push(ev);
     }
 
-    const kept = events.filter((ev) => !tripEventMatchesSkip(ev, trip.skippedEvents));
+    const titleDaySeen = new Set();
+    const uniqueEvents = events.filter((ev) => {
+      const title = String(ev.title || '')
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+      const day = String(ev.start || '').slice(0, 10);
+      const venue = String(ev.venue || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(0, 3).join(' ');
+      if (!title) return true;
+      const key = `${title}|${day}|${venue}`;
+      if (titleDaySeen.has(key)) return false;
+      titleDaySeen.add(key);
+      return true;
+    });
+    const kept = uniqueEvents.filter((ev) => !tripEventMatchesSkip(ev, trip.skippedEvents));
     kept.sort((a, b) => String(a.start || '9999').localeCompare(String(b.start || '9999')));
     await fillEventBlurbs(kept);
     const searchedAt = new Date().toISOString();
@@ -827,11 +1047,19 @@ export async function searchTripEvents(id, env = process.env) {
       lastSearchedAt: searchedAt,
     }));
 
-    const summaryMsg = !allPlatforms.length
+    const areaEventCount = kept.filter((ev) => {
+      const city = String(ev.city || '').toLowerCase();
+      return extraAreas.some((area) => city === area.toLowerCase());
+    }).length;
+    const areaSummary = extraAreas.length
+      ? ` ${extraAreas.join(', ')}: ${allPlatforms.filter((p) => p.area).length} event site${allPlatforms.filter((p) => p.area).length === 1 ? '' : 's'} on the list, ${areaEventCount} event${areaEventCount === 1 ? '' : 's'} from ${extraAreas.length === 1 ? 'that area' : 'those areas'}.`
+      : '';
+
+    const summaryMsg = (!allPlatforms.length
       ? 'No event sites turned up for this place.'
       : kept.length
         ? `${areaNote}${kept.length} events across ${allPlatforms.length} site${allPlatforms.length === 1 ? '' : 's'}.`
-        : `${areaNote}Searched ${allPlatforms.length} site${allPlatforms.length === 1 ? '' : 's'}. Nothing matched these dates and areas.`;
+        : `${areaNote}Searched ${allPlatforms.length} site${allPlatforms.length === 1 ? '' : 's'}. Nothing matched these dates and areas.`) + areaSummary;
 
     await patchTrip(id, {
       platforms: withCounts,
@@ -854,6 +1082,12 @@ export async function searchTripEvents(id, env = process.env) {
         }, env).catch((err) => {
           console.warn('[trips] new-area instagram scan', err?.message || err);
         });
+        const after = await loadTrips(env);
+        const afterTrip = after.trips.find((t) => t.id === id);
+        const igMsg = String(afterTrip?.researchMessage || '').trim();
+        if (afterTrip && igMsg && igMsg !== summaryMsg) {
+          await patchTrip(id, { researchMessage: `${summaryMsg} ${igMsg}` });
+        }
       }
     }
 
@@ -994,18 +1228,47 @@ Rules:
     if (row.price) ev.priceLabel = decodeText(row.price).slice(0, 60);
     if (row.description) ev.blurb = decodeText(row.description).slice(0, 320);
 
-    const venueQuery = String(ev.venue || '').trim();
-    if (venueQuery) {
-      const geo = await geocodeNearTrip(venueQuery, trip);
-      if (geo) {
-        ev.lat = geo.lat;
-        ev.lon = geo.lon;
+    if (ev.lat == null || ev.lon == null) {
+      const placed = await locateTripEvent(ev, trip, platform);
+      if (placed) {
+        ev.lat = placed.lat;
+        ev.lon = placed.lon;
       }
     }
     if (eventInsidePolygons(ev.lat, ev.lon, trip.polygons) !== true) continue;
     out.push(ev);
   }
   return out;
+}
+
+/**
+ * Place an event that has no coordinates. Use the event's own city, or the
+ * area the source belongs to, so events in a newly drawn area are not looked
+ * up inside the trip's original city.
+ * @param {object} ev
+ * @param {object} trip
+ * @param {{ area?: string }} [platform]
+ */
+async function locateTripEvent(ev, trip, platform = {}) {
+  const tripCity = String(trip.city || '').trim().toLowerCase();
+  const eventCity = String(ev.city || '').trim();
+  const area = String(platform.area || '').trim();
+  const locality = eventCity && eventCity.toLowerCase() !== tripCity
+    ? eventCity
+    : area && area.toLowerCase() !== tripCity
+      ? area
+      : '';
+  const venueQuery = String(ev.venue || ev.location || '').trim();
+  if (venueQuery) {
+    const geo = await geocodeNearTrip(venueQuery, trip, locality);
+    if (geo && (!locality || eventInsidePolygons(geo.lat, geo.lon, trip.polygons) === true)) return geo;
+  }
+  const place = locality || eventCity;
+  if (place) {
+    const geo = await geocodeNearTrip(place, trip, locality || place);
+    if (geo) return geo;
+  }
+  return null;
 }
 
 async function eventsFromPlatform(trip, platform, seen = new Set(), areaTowns = [], opts = {}) {
@@ -1036,8 +1299,8 @@ async function eventsFromPlatform(trip, platform, seen = new Set(), areaTowns = 
       const ev = slimEvent(raw, platform.name, pageUrl);
       if (!ev || isOnlineEvent(ev)) continue;
       if (!eventOverlapsWindow(ev, trip.startDate, trip.endDate)) continue;
-      if (ev.lat == null && ev.lon == null && ev.venue) {
-        const geo = await geocodeNearTrip(ev.venue, trip);
+      if (ev.lat == null && ev.lon == null) {
+        const geo = await locateTripEvent(ev, trip, platform);
         if (geo) {
           ev.lat = geo.lat;
           ev.lon = geo.lon;
@@ -1222,22 +1485,40 @@ export async function searchTripAirbnb(id, env = process.env) {
 function mergePlatforms(previous, next) {
   /** @type {Map<string, object>} */
   const byHost = new Map();
-  for (const platform of previous || []) {
+  const keyOf = (platform) => {
     const host = hostOf(platform.url);
-    if (host) byHost.set(host, { ...platform });
+    if (!host) return '';
+    // Sites found for a drawn area can share a host with a city-wide calendar
+    // (a Vieques event page on Platea PR). Keep the area page as its own source.
+    if (platform.area) {
+      try {
+        return `${host}${new URL(platform.url).pathname.replace(/\/+$/, '').toLowerCase()}`;
+      } catch {
+        return `${host}|${platform.area}`;
+      }
+    }
+    return host;
+  };
+  for (const platform of previous || []) {
+    const key = keyOf(platform);
+    if (key) byHost.set(key, { ...platform });
   }
   for (const platform of next || []) {
-    const host = hostOf(platform.url);
-    if (!host) continue;
-    const prev = byHost.get(host);
-    byHost.set(host, {
+    const key = keyOf(platform);
+    if (!key) continue;
+    const prev = byHost.get(key);
+    byHost.set(key, {
       ...(prev || {}),
       ...platform,
       id: prev?.id || platform.id,
       why: platform.why || prev?.why || '',
+      area: platform.area || prev?.area || undefined,
       eventCount: platform.lastSearchedAt ? platform.eventCount : (prev?.eventCount ?? platform.eventCount ?? 0),
       lastSearchedAt: platform.lastSearchedAt || prev?.lastSearchedAt || null,
     });
   }
-  return [...byHost.values()].slice(0, 24);
+  const all = [...byHost.values()];
+  const areaSites = all.filter((p) => p.area);
+  const other = all.filter((p) => !p.area);
+  return [...other.slice(0, Math.max(24, 36 - areaSites.length)), ...areaSites].slice(0, 40);
 }

@@ -7,7 +7,8 @@ import {
   createRangeCalendar,
   normalizeLocalTime,
 } from './events-filter-ui.js?v=trip-neighborhoods-1';
-import { formatEventCardWhen } from '../lib/event-card-when.js';
+import { formatEventCardWhen, hasClockTime } from '../lib/event-card-when.js';
+import { tripEventTextTime } from '../lib/trip-event-time.js';
 
 /** @type {Promise<any> | null} */
 let leafletPromise = null;
@@ -152,10 +153,35 @@ function calendarDay(value) {
   return midnight ? midnight[1] : null;
 }
 
+/**
+ * @param {string} when
+ * @param {string} time
+ */
+function withTime(when, time) {
+  return time ? `${when} · ${time}` : when;
+}
+
+/**
+ * Stop time stored on the event when the start has no clock time.
+ * @param {object} ev
+ */
+function structuredStopTime(ev) {
+  const end = ev?.end;
+  if (!hasClockTime(end) || calendarDay(end)) return '';
+  const ms = Date.parse(String(end));
+  if (!Number.isFinite(ms)) return '';
+  const label = new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return `until ${label}`;
+}
+
 function tripWhen(ev) {
-  if (ev?.airbnb) return 'Available on Airbnb';
+  const textTime = tripEventTextTime(ev);
+  if (ev?.airbnb) return withTime('Available on Airbnb', textTime);
   const start = calendarDay(ev?.start);
-  if (!start) return formatEventCardWhen(ev) || 'Date to be confirmed';
+  if (!start) {
+    const shown = formatEventCardWhen(ev) || 'Date to be confirmed';
+    return shown;
+  }
   const label = (ymd) => {
     const [year, month, day] = ymd.split('-').map(Number);
     return new Date(year, month - 1, day).toLocaleDateString(undefined, {
@@ -166,10 +192,16 @@ function tripWhen(ev) {
   };
   const end = calendarDay(ev?.end);
   const startLabel = label(start);
-  if (!end || end === start) return startLabel;
-  const span = (new Date(`${end}T00:00:00Z`) - new Date(`${start}T00:00:00Z`)) / 86400000;
-  if (span > 0 && span <= 14) return `${startLabel} – ${label(end)}`;
-  return startLabel;
+  let dateLabel = startLabel;
+  if (end && end !== start) {
+    const span = (new Date(`${end}T00:00:00Z`) - new Date(`${start}T00:00:00Z`)) / 86400000;
+    if (span > 0 && span <= 14) dateLabel = `${startLabel} – ${label(end)}`;
+  }
+  const time = textTime || structuredStopTime(ev);
+  if (!time) return dateLabel;
+  // Keep the same "date, time" style as cards whose start already includes a clock time.
+  if (!time.includes(';') && !dateLabel.includes('–')) return `${dateLabel}, ${time}`;
+  return withTime(dateLabel, time);
 }
 
 function eventOnTrip(ev, trip) {
@@ -600,6 +632,15 @@ export function mountTripPanel(root, opts = {}) {
       err.className = 'events-finder__msg events-finder__msg--err';
       err.textContent = trip.researchError;
       wrap.append(err);
+    } else if (trip.researchMessage) {
+      const progress = document.createElement('p');
+      progress.className = 'events-finder__msg trip-panel__research';
+      progress.setAttribute('role', 'status');
+      progress.setAttribute('aria-live', 'polite');
+      progress.textContent = trip.researchStatus === 'running'
+        ? `Searching… ${trip.researchMessage}`
+        : trip.researchMessage;
+      wrap.append(progress);
     }
 
     const events = (Array.isArray(trip.events) ? trip.events : []).filter((ev) => eventOnTrip(ev, trip));

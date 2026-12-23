@@ -495,7 +495,8 @@ function renderTopics() {
   const shown = state.topics.filter((t) => !q || t.topic.includes(q) || selected.has(t.topic));
   const folder = state.folders.find((f) => f.id === state.folder);
   box.setAttribute('aria-label', folder ? `Tags in ${folder.name}` : 'Topics');
-  box.hidden = shown.length === 0;
+  // Tags belong to the folder that was pressed. Keep them hidden until then.
+  box.hidden = !folder || shown.length === 0;
   for (const t of shown.slice(0, 80)) {
     box.append(
       el(

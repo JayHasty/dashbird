@@ -318,10 +318,11 @@ let lastNomMs = 0;
  * @param {string} query
  * @param {object} trip
  */
-export async function geocodeNearTrip(query, trip) {
+export async function geocodeNearTrip(query, trip, locality = '') {
   const q = String(query || '').trim();
   if (!q) return null;
-  const key = `${trip.id}|${q.toLowerCase()}`;
+  const area = String(locality || '').trim();
+  const key = `${trip.id}|${area.toLowerCase()}|${q.toLowerCase()}`;
   if (geoCache.has(key)) return geoCache.get(key);
 
   const pts = (trip.polygons || []).flatMap((p) => p?.ring || []);
@@ -339,10 +340,16 @@ export async function geocodeNearTrip(query, trip) {
   if (wait > 0) await sleep(wait);
   lastNomMs = Date.now();
 
-  const cityTail = String(trip.place || trip.city || '').trim();
-  const fullQuery = cityTail && !q.toLowerCase().includes(String(trip.city || '').toLowerCase())
-    ? `${q}, ${cityTail}`
-    : q;
+  const region = [trip.stateAbbrev, trip.countryName].filter(Boolean).join(', ');
+  // A venue in a newly drawn area (for example Vieques on a San Juan trip) must
+  // not be searched as if it were in the trip's original city.
+  const cityTail = area
+    ? [area, region].filter(Boolean).join(', ')
+    : String(trip.place || trip.city || '').trim();
+  const skipAppend = area
+    ? q.toLowerCase().includes(area.toLowerCase())
+    : q.toLowerCase().includes(String(trip.city || '').toLowerCase());
+  const fullQuery = cityTail && !skipAppend ? `${q}, ${cityTail}` : q;
 
   const url = new URL('https://nominatim.openstreetmap.org/search');
   url.searchParams.set('q', fullQuery);

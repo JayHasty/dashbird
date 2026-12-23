@@ -339,16 +339,18 @@ function normalizePlatforms(raw) {
   if (!Array.isArray(raw)) return [];
   /** @type {object[]} */
   const out = [];
-  for (const item of raw.slice(0, 24)) {
+  for (const item of raw.slice(0, 40)) {
     if (!item || typeof item !== 'object') continue;
     const name = String(/** @type {{ name?: unknown }} */ (item).name || '').trim().slice(0, 80);
     const url = String(/** @type {{ url?: unknown }} */ (item).url || '').trim().slice(0, 400);
     if (!name || !/^https?:\/\//i.test(url)) continue;
+    const area = String(/** @type {{ area?: unknown }} */ (item).area || '').trim().slice(0, 80);
     out.push({
       id: String(/** @type {{ id?: unknown }} */ (item).id || randomUUID()).slice(0, 40),
       name,
       url,
       why: String(/** @type {{ why?: unknown }} */ (item).why || '').slice(0, 240),
+      ...(area ? { area } : {}),
       eventCount: Number(/** @type {{ eventCount?: unknown }} */ (item).eventCount) || 0,
       lastSearchedAt:
         typeof /** @type {{ lastSearchedAt?: unknown }} */ (item).lastSearchedAt === 'string'
